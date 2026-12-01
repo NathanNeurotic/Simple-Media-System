@@ -48,6 +48,7 @@ char g_pSrtStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) 
 char g_pTxtStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "txt";
 char g_pBXDATASYS[] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "mc0:/B?DATA-SYSTEM/";
 char g_pOGGStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "OGG";
+char g_pOGMStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "OGM";
 char g_pSpaceStr [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = " ";
 char g_pVerStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "_VS_";
 char g_pSMSSkn   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "mc0:/SMS/Skins";

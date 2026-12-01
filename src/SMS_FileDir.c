@@ -58,6 +58,7 @@ static char s_pM3U [] __attribute__(   (  aligned( 4 ), section( ".data" ), alig
 static char s_pMPA [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".mpa";
 static char s_pMP2 [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".mp2";
 static char s_pOGG [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".ogg";
+static char s_pOGM [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".ogm";
 static char s_pWMA [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".wma";
 static char s_pM4A [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".m4a";
 static char s_pAAC [] __attribute__(   (  aligned( 4 ), section( ".data" ), aligned( 1 )  )   ) = ".aac";
@@ -97,8 +98,9 @@ int SMS_SubContID ( const char* apName ) {
         !stricmp ( lpExt, s_pMPA ) ||
         !stricmp ( lpExt, s_pMP2 )
   ) retVal = SMS_SUBCONTAINER_MP3;
-  else if (  !stricmp ( lpExt, s_pOGG )  )
-   retVal = SMS_SUBCONTAINER_OGG;
+  else if (  !stricmp ( lpExt, s_pOGG ) ||
+             !stricmp ( lpExt, s_pOGM )
+       ) retVal = SMS_SUBCONTAINER_OGG;
   else if (  !stricmp ( lpExt, s_pWMA )  )
    retVal = SMS_SUBCONTAINER_ASF;
   else if (  !stricmp ( lpExt, s_pM4A ) ||
@@ -138,8 +140,9 @@ int SMS_ContID ( const char* apName ) {
              !stricmp ( lpExt, s_pMPA ) ||
              !stricmp ( lpExt, s_pMP2 )
        ) retVal = SMS_CONTAINER_MP3;
-  else if (  !stricmp ( lpExt, s_pOGG )  )
-   retVal = SMS_CONTAINER_OGG;
+  else if (  !stricmp ( lpExt, s_pOGG ) ||
+             !stricmp ( lpExt, s_pOGM )
+       ) retVal = SMS_CONTAINER_OGG;
   else if (  !stricmp ( lpExt, s_pWMA )  )
    retVal = SMS_CONTAINER_ASF;
 /* .mp4 and .m4a are the SAME file format ( ISO-BMFF ) but want different readers, so they no
@@ -201,7 +204,8 @@ int SMS_FileID ( const char* apName ) {
  * a song queue. .m4a deliberately stays in the audio group; it is the audio-only sibling. */
   if (       !stricmp ( lpExt, s_pAVI  ) ||
              !stricmp ( lpExt, s_pMPG  ) ||
-             !stricmp ( lpExt, s_pMP4  )
+             !stricmp ( lpExt, s_pMP4  ) ||
+             !stricmp ( lpExt, s_pOGM  )
   )
    retVal = GUICON_AVI;
   else if (  !stricmp ( lpExt, s_pMP3 ) ||

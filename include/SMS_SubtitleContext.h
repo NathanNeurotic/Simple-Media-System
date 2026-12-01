@@ -80,7 +80,9 @@ typedef enum SubtitleError {
 extern "C" {
 #endif  /* __cplusplus */
 
-SubtitleContext* SubtitleContext_Init ( struct FileContext*, SubtitleFormat, float, int, int );
+SubtitleContext* SubtitleContext_Init       ( struct FileContext*, SubtitleFormat, float, int, int );
+SubtitleContext* SubtitleContext_InitStream ( int, int                                             );
+void             SubtitleContext_Push       ( int64_t, int64_t, const char*, int                   );
 
 #ifdef __cplusplus
 }
