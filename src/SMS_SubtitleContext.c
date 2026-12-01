@@ -32,8 +32,25 @@
 
 #define SUB_MAXLEN       512
 #define SUB_DEF_LINE_LEN 4.0F
+#define SUB_STREAM_CAP   64
+#define SUB_STREAM_DMA   ( 128 * 1024 )
 
-extern int TranslateUTF8 ( int, char*, int, const char* );
+extern int         TranslateUTF8 ( int, char*, int, const char* );
+extern const char* DisplayUTF8   ( const char*, char*, int      );
+
+typedef struct _SubStreamState {
+
+ SubNode  m_Nodes[ SUB_STREAM_CAP ];
+ int      m_Sema;
+ int      m_Base;
+ int      m_Ratio;
+ int      m_Tail;
+ int      m_LastSlot;
+ uint64_t m_PktOffset;
+
+} _SubStreamState;
+
+static _SubStreamState* s_pStream __attribute__(   (  section( ".bss" )  )   );
 
 static SubtitleContext s_SubCtx __attribute__(   (  section( ".bss" )  )   );
 
@@ -512,6 +529,45 @@ static int _blank_line ( char* apStr ) {
 
 }  /* end _blank_line */
 
+static unsigned int _parse_srt_tags ( char* apLine, char** appOut ) {
+
+ unsigned int lColorIdx = 0;
+ unsigned int lLen      = strlen ( apLine );
+ int          lfTag     = 0;
+
+ *appOut = apLine;
+
+ if ( lLen > 4 ) {
+
+  char* lpEnd = apLine + lLen - 4;
+
+  if (  !strncmp ( apLine, "<b>", 3 )  )
+
+   lColorIdx = lfTag = 1;
+
+  else if (  !strncmp ( apLine, "<i>", 3 )  )
+
+   lColorIdx = lfTag = 2;
+
+  else if (  !strncmp ( apLine, "<u>", 3 )  ) lColorIdx = lfTag = 3;
+
+  if ( lColorIdx ) {
+
+   if ( lfTag ) *appOut += 3;
+
+   if (  !strncmp ( lpEnd, "</b>", 4 ) ||
+         !strncmp ( lpEnd, "</i>", 4 ) ||
+         !strncmp ( lpEnd, "</u>", 4 )
+   ) *lpEnd = '\x00';
+
+  }  /* end if */
+
+ }  /* end if */
+
+ return lColorIdx;
+
+}  /* end _parse_srt_tags */
+
 static int _load_srt ( FileContext* apFileCtx, int aBase, int aRatio ) {
 
  char             lLine[ SUB_MAXLEN ];
@@ -623,36 +679,9 @@ static int _load_srt ( FileContext* apFileCtx, int aBase, int aRatio ) {
 
    } else {
 
-    char* lpPtr   = lLine;
-          i       = strlen ( lLine );
-          lH[ 0 ] = 0;
+    char* lpPtr;
 
-    if ( i > 4 ) {
-
-     char* lpEnd = lpPtr + i - 4;
-
-     if (  !strncmp ( lLine, "<b>", 3 )  )
-
-      lColorIdx = lH[ 0 ] = 1;
-
-     else if (  !strncmp ( lLine, "<i>", 3 )  )
-
-      lColorIdx = lH[ 0 ] = 2;
-
-     else if (  !strncmp ( lLine, "<u>", 3 )  ) lColorIdx = lH[ 0 ] = 3;
-
-     if ( lColorIdx ) {
-
-      if ( lH[ 0 ] ) lpPtr += 3;
-
-      if (  !strncmp ( lpEnd, "</b>", 4 ) ||
-            !strncmp ( lpEnd, "</i>", 4 ) ||
-            !strncmp ( lpEnd, "</u>", 4 )
-      ) *lpEnd = '\x00';
-
-     }  /* end if */
-
-    }  /* end if */
+    lColorIdx = _parse_srt_tags ( lLine, &lpPtr );
 
     if ( lfUTF8 ) TranslateUTF8 (
                    g_GSCtx.m_CodePage, lpPtr, lLine + SUB_MAXLEN - lpPtr, lpPtr
@@ -699,25 +728,24 @@ static void _clear_nodes ( void ) {
 
 }  /* end _clear_nodes */
 
-static void _produce_packets ( void ) {
+static int _init_dma_preamble ( int aAllocSize ) {
 
- SubtitleContext* lpCtx = &s_SubCtx;
- int              i, lf16, lfTSub = !( g_Config.m_PlayerFlags & SMS_PF_OSUB ), lnAlloc = ( lpCtx -> m_nAlloc + 63 ) & ~63;
- u64*             lpDMA0, *lpDMA1;
- SubNode*         lpNode = lpCtx -> m_pHead;
+ SubtitleContext* lpCtx  = &s_SubCtx;
+ int              lf16   = g_Config.m_ColorDepth;
+ int              lfTSub = !( g_Config.m_PlayerFlags & SMS_PF_OSUB );
+ u64*             lpDMA0;
+ u64*             lpDMA1;
 
  if ( lfTSub ) {
   lpCtx -> m_nAlloc    += 16;
   lpCtx -> m_nPreAlloc += 16;
  }  /* end if */
 
- s_SubCtx.m_pDMA[ 0 ] = ( u64*           )memalign ( 64, lnAlloc << 1 );
- s_SubCtx.m_pDMA[ 1 ] = s_SubCtx.m_pDMA[ 0 ] + ( lnAlloc >> 3 );
- s_SubCtx.m_pPackets  = ( SubtitlePacket* )calloc (  s_SubCtx.m_Cnt, sizeof ( SubtitlePacket )  );
+ lpCtx -> m_pDMA[ 0 ] = ( u64* )memalign ( 64, aAllocSize << 1 );
+ lpCtx -> m_pDMA[ 1 ] = lpCtx -> m_pDMA[ 0 ] + ( aAllocSize >> 3 );
 
- lf16   = g_Config.m_ColorDepth;
- lpDMA0 = s_SubCtx.m_pDMA[ 0 ];
- lpDMA1 = s_SubCtx.m_pDMA[ 1 ];
+ lpDMA0 = lpCtx -> m_pDMA[ 0 ];
+ lpDMA1 = lpCtx -> m_pDMA[ 1 ];
 
  *lpDMA0++ = *lpDMA1++ = 0L;
  *lpDMA0++ = *lpDMA1++ = 0L;
@@ -747,7 +775,22 @@ static void _produce_packets ( void ) {
 
  }  /* end if */
 
- lf16 = lpDMA0 - s_SubCtx.m_pDMA[ 0 ];
+ SyncDCache (  lpCtx -> m_pDMA[ 0 ], ( char* )lpCtx -> m_pDMA[ 0 ] + ( aAllocSize << 1 )  );
+
+ return ( int )( lpDMA0 - lpCtx -> m_pDMA[ 0 ] );
+
+}  /* end _init_dma_preamble */
+
+static void _produce_packets ( void ) {
+
+ SubtitleContext* lpCtx   = &s_SubCtx;
+ int              i;
+ int              lnAlloc = ( lpCtx -> m_nAlloc + 63 ) & ~63;
+ int              lf16;
+ SubNode*         lpNode  = lpCtx -> m_pHead;
+
+ lpCtx -> m_pPackets = ( SubtitlePacket* )calloc (  lpCtx -> m_Cnt, sizeof ( SubtitlePacket )  );
+ lf16                = _init_dma_preamble ( lnAlloc );
 
  for ( i = 0; i < s_SubCtx.m_Cnt; ++i, lpNode = lpNode -> m_pNext ) {
 
@@ -761,8 +804,6 @@ static void _produce_packets ( void ) {
   if ( i ) lpPacket -> m_Pad[ 1 ] = ( unsigned int )&lpPacket[ -1 ];
 
  }  /* end for */
-
- SyncDCache (  s_SubCtx.m_pDMA[ 0 ], ( char* )s_SubCtx.m_pDMA[ 0 ] + ( lnAlloc << 1 )  );
 
 }  /* end _produce_packets */
 
@@ -921,16 +962,113 @@ static void _reset ( void ) {
 
 }  /* end _reset */
 
-SubtitleContext* SubtitleContext_Init ( FileContext* apFileCtx, SubtitleFormat aFmt, float aFPS, int aBase, int aRatio ) {
+static void _stream_clear_ring ( void ) {
 
- int              lSts  = 0;
+ int i;
+
+ for ( i = 0; i < SUB_STREAM_CAP; ++i ) {
+
+  if ( s_pStream -> m_Nodes[ i ].m_pList ) {
+   SMS_ListDestroy ( s_pStream -> m_Nodes[ i ].m_pList, 1 );
+   s_pStream -> m_Nodes[ i ].m_pList = NULL;
+  }  /* end if */
+
+ }  /* end for */
+
+ s_SubCtx.m_Idx        = 0;
+ s_SubCtx.m_Cnt        = 0;
+ s_pStream -> m_Tail     = 0;
+ s_pStream -> m_LastSlot = -1;
+
+}  /* end _stream_clear_ring */
+
+static void _stream_prepare ( void ) {
+
+ s_SubCtx.m_nAlloc    = SUB_STREAM_DMA;
+ s_SubCtx.m_pPackets  = ( SubtitlePacket* )calloc ( SUB_STREAM_CAP, sizeof ( SubtitlePacket ) );
+ s_pStream -> m_PktOffset = ( uint64_t )_init_dma_preamble ( SUB_STREAM_DMA );
+
+}  /* end _stream_prepare */
+
+static void _stream_display ( s64 aPTS ) {
+
+ if ( !s_pStream || !s_SubCtx.m_pPackets ) return;
+
+ WaitSema ( s_pStream -> m_Sema );
+
+ while ( s_SubCtx.m_Cnt > 0 ) {
+
+  unsigned int    lIdx     = s_SubCtx.m_Idx;
+  SubtitlePacket* lpPacket = &s_SubCtx.m_pPackets[ lIdx ];
+
+  if ( aPTS < lpPacket -> m_Begin ) break;
+
+  if ( aPTS >= lpPacket -> m_Begin &&
+       aPTS <  lpPacket -> m_End
+  ) {
+
+   if ( s_pStream -> m_LastSlot != ( int )lIdx ) {
+    lpPacket -> m_Pad[ 0 ]  |= 0x80000000;
+    s_pStream -> m_LastSlot  = ( int )lIdx;
+   }  /* end if */
+
+   if (  ( int )lpPacket -> m_Pad[ 0 ] < 0  ) _create_gs_packet ( lpPacket );
+
+   g_IPUCtx.QueuePacket (
+    lpPacket -> m_QWC, s_SubCtx.m_pDMA[ s_SubCtx.m_DMAIdx ]
+   );
+   break;
+
+  }  /* end if */
+
+  if ( s_pStream -> m_Nodes[ lIdx ].m_pList ) {
+   SMS_ListDestroy ( s_pStream -> m_Nodes[ lIdx ].m_pList, 1 );
+   s_pStream -> m_Nodes[ lIdx ].m_pList = NULL;
+  }  /* end if */
+
+  s_SubCtx.m_Idx = ( lIdx + 1 ) & ( SUB_STREAM_CAP - 1 );
+  --s_SubCtx.m_Cnt;
+
+ }  /* end while */
+
+ SignalSema ( s_pStream -> m_Sema );
+
+}  /* end _stream_display */
+
+static void _stream_reset ( void ) {
+
+ if ( !s_pStream ) return;
+
+ WaitSema ( s_pStream -> m_Sema );
+ _stream_clear_ring ();
+ SignalSema ( s_pStream -> m_Sema );
+
+}  /* end _stream_reset */
+
+static void _stream_destroy ( void ) {
+
+ if ( s_pStream ) {
+
+  _stream_clear_ring ();
+  DeleteSema ( s_pStream -> m_Sema );
+  free ( s_pStream );
+  s_pStream = NULL;
+
+ }  /* end if */
+
+ _destroy ();
+
+}  /* end _stream_destroy */
+
+static void _init_font_common ( int lfShowProgress ) {
+
  SubtitleContext* lpCtx = &s_SubCtx;
  int              lf16  = g_Config.m_ColorDepth;
 
- lpCtx -> m_pHead  = NULL;
- lpCtx -> m_pTail  = NULL;
- lpCtx -> m_nAlloc =    0;
-
+ lpCtx -> m_pHead     = NULL;
+ lpCtx -> m_pTail     = NULL;
+ lpCtx -> m_nAlloc    = 0;
+ lpCtx -> m_Cnt       = 0;
  lpCtx -> m_ErrorCode = 0;
  lpCtx -> m_ErrorLine = 0;
 
@@ -940,7 +1078,7 @@ SubtitleContext* SubtitleContext_Init ( FileContext* apFileCtx, SubtitleFormat a
   char lName[ strlen ( g_Config.m_MBFName ) + strlen ( g_pExtMBF ) + 1 ];
   char lCWD [ 128 ];
 
-  GUI_Progress ( STR_LOADING_FONT.m_pStr, 50, 0 );
+  if ( lfShowProgress ) GUI_Progress ( STR_LOADING_FONT.m_pStr, 50, 0 );
 
   strcpy ( lName, g_Config.m_MBFName );
   strcat ( lName, g_pExtMBF );   /* "<name>.mbf" */
@@ -955,9 +1093,9 @@ SubtitleContext* SubtitleContext_Init ( FileContext* apFileCtx, SubtitleFormat a
    GSFont_Load ( lPath );
   }  /* end if */
 
-  if ( !g_MBFont ) GUI_Error ( STR_ERROR.m_pStr );
+  if ( !g_MBFont && lfShowProgress ) GUI_Error ( STR_ERROR.m_pStr );
 
-  GUI_Progress ( STR_LOADING_SUBTITLES.m_pStr, 100, 0 );
+  if ( lfShowProgress ) GUI_Progress ( STR_LOADING_SUBTITLES.m_pStr, 100, 0 );
 
  }  /* end if */
 
@@ -978,6 +1116,141 @@ SubtitleContext* SubtitleContext_Init ( FileContext* apFileCtx, SubtitleFormat a
   _string_width_func  = _sb_string_width;
 
  }  /* end else */
+
+}  /* end _init_font_common */
+
+SubtitleContext* SubtitleContext_InitStream ( int aBase, int aRatio ) {
+
+ ee_sema_t lSema;
+
+ _init_font_common ( 0 );
+
+ s_pStream = ( _SubStreamState* )calloc ( 1, sizeof ( _SubStreamState ) );
+
+ lSema.init_count      = 1;
+ s_pStream -> m_Sema   = CreateSema ( &lSema );
+ s_pStream -> m_Base   = aBase;
+ s_pStream -> m_Ratio  = aRatio;
+ s_pStream -> m_LastSlot = -1;
+
+ s_SubCtx.Prepare  = _stream_prepare;
+ s_SubCtx.Display  = _stream_display;
+ s_SubCtx.Reset    = _stream_reset;
+ s_SubCtx.Destroy  = _stream_destroy;
+ s_SubCtx.m_Idx    = 0;
+ s_SubCtx.m_DMAIdx = 0;
+
+ return &s_SubCtx;
+
+}  /* end SubtitleContext_InitStream */
+
+void SubtitleContext_Push ( int64_t aBegin, int64_t aEnd, const char* apText, int aLen ) {
+
+ char            lBuf[ SUB_MAXLEN ];
+ char            lConv[ SUB_MAXLEN ];
+ SMS_List*       lpList;
+ char*           lpCur;
+ int             lCopy, lSlot, lPrev;
+ int64_t         lBegin, lEnd;
+ SubNode*        lpNode;
+ SubtitlePacket* lpPkt;
+
+ if ( !s_pStream || !s_SubCtx.m_pPackets || !apText || aLen <= 0 ) return;
+
+ lCopy = aLen < SUB_MAXLEN - 1 ? aLen : SUB_MAXLEN - 1;
+ memcpy ( lBuf, apText, lCopy );
+ lBuf[ lCopy ] = '\x00';
+
+ lpList = SMS_ListInit ();
+ lpCur  = lBuf;
+
+ while ( *lpCur ) {
+
+  char*       lpNext = strchr ( lpCur, '\n' );
+  char*       lpEnd;
+  char*       lpPtr;
+  const char* lpOut;
+  unsigned int lColorIdx;
+
+  if ( lpNext ) *lpNext++ = '\x00';
+
+  lpEnd = lpCur + strlen ( lpCur );
+  while ( lpEnd > lpCur && ( lpEnd[ -1 ] == '\r' || lpEnd[ -1 ] == '\n' ) ) *--lpEnd = '\x00';
+
+  if ( *lpCur && !_blank_line ( lpCur ) ) {
+
+   lColorIdx = _parse_srt_tags ( lpCur, &lpPtr );
+   lpOut     = DisplayUTF8 ( lpPtr, lConv, sizeof ( lConv ) );
+
+   if ( lpOut != lConv ) {
+    strncpy ( lConv, lpOut, sizeof ( lConv ) - 1 );
+    lConv[ sizeof ( lConv ) - 1 ] = '\x00';
+   }  /* end if */
+
+   if ( _update_size ( lpList, 0 ) + _strlen_func ( lConv ) * 640 + 128 <= SUB_STREAM_DMA )
+    _add_line ( lpList, lConv, lColorIdx );
+
+  }  /* end if */
+
+  if ( !lpNext ) break;
+  lpCur = lpNext;
+
+ }  /* end while */
+
+ if ( !lpList -> m_Size ) {
+  SMS_ListDestroy ( lpList, 1 );
+  return;
+ }  /* end if */
+
+ lBegin = SMS_Rescale ( aBegin, s_pStream -> m_Base, s_pStream -> m_Ratio );
+ lEnd   = SMS_Rescale ( aEnd,   s_pStream -> m_Base, s_pStream -> m_Ratio );
+
+ WaitSema ( s_pStream -> m_Sema );
+
+ if ( s_SubCtx.m_Cnt == SUB_STREAM_CAP ) {
+  unsigned int lDrop = s_SubCtx.m_Idx;
+  if ( s_pStream -> m_Nodes[ lDrop ].m_pList ) {
+   SMS_ListDestroy ( s_pStream -> m_Nodes[ lDrop ].m_pList, 1 );
+   s_pStream -> m_Nodes[ lDrop ].m_pList = NULL;
+  }  /* end if */
+  s_SubCtx.m_Idx = ( lDrop + 1 ) & ( SUB_STREAM_CAP - 1 );
+  --s_SubCtx.m_Cnt;
+ }  /* end if */
+
+ lSlot = s_pStream -> m_Tail;
+
+ if ( s_SubCtx.m_Cnt > 0 ) {
+  lPrev = ( lSlot - 1 ) & ( SUB_STREAM_CAP - 1 );
+  if ( s_SubCtx.m_pPackets[ lPrev ].m_End > lBegin )
+   s_SubCtx.m_pPackets[ lPrev ].m_End = lBegin - 1;
+ }  /* end if */
+
+ lpNode = &s_pStream -> m_Nodes[ lSlot ];
+ lpNode -> m_pList = lpList;
+ lpNode -> m_pNext = NULL;
+ lpNode -> m_Begin = lBegin;
+ lpNode -> m_End   = lEnd;
+
+ lpPkt = &s_SubCtx.m_pPackets[ lSlot ];
+ lpPkt -> m_Begin    = lBegin;
+ lpPkt -> m_End      = lEnd;
+ lpPkt -> m_pDMA     = ( uint64_t* )( unsigned int )s_pStream -> m_PktOffset;
+ lpPkt -> m_Pad[ 0 ] = (  ( unsigned int )lpNode  ) | 0x80000000;
+ lpPkt -> m_Pad[ 1 ] = 0;
+
+ s_pStream -> m_Tail = ( lSlot + 1 ) & ( SUB_STREAM_CAP - 1 );
+ ++s_SubCtx.m_Cnt;
+
+ SignalSema ( s_pStream -> m_Sema );
+
+}  /* end SubtitleContext_Push */
+
+SubtitleContext* SubtitleContext_Init ( FileContext* apFileCtx, SubtitleFormat aFmt, float aFPS, int aBase, int aRatio ) {
+
+ int              lSts  = 0;
+ SubtitleContext* lpCtx = &s_SubCtx;
+
+ _init_font_common ( 1 );
 
  s_SubCtx.Prepare = _produce_packets;
  s_SubCtx.Display = _display;

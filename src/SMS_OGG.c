@@ -2769,6 +2769,15 @@ int ogg_page_pageno ( ogg_page* apPage ) {
         ( apPage -> header[ 21 ] << 24 );
 }  /* end ogg_page_pageno */
 
+int ogg_page_packets ( ogg_page* apPage ) {
+ int i;
+ int lN = apPage -> header[ 26 ];
+ int lCount = 0;
+ for ( i = 0; i < lN; ++i )
+  if ( apPage -> header[ 27 + i ] < 255 ) ++lCount;
+ return lCount;
+}  /* end ogg_page_packets */
+
 int ogg_stream_pagein ( ogg_stream_state* apSS, ogg_page* apPage ) {
 
  unsigned char* header     = apPage -> header;
@@ -2982,10 +2991,36 @@ void ogg_stream_clear ( ogg_stream_state* apState ) {
  }  /* end if */
 }  /* end ogg_stream_clear */
 
+void ogg_stream_reset ( ogg_stream_state* apState ) {
+ if ( apState ) {
+  apState -> body_fill       = 0;
+  apState -> body_returned   = 0;
+  apState -> lacing_fill     = 0;
+  apState -> lacing_packet   = 0;
+  apState -> lacing_returned = 0;
+  apState -> header_fill     = 0;
+  apState -> e_o_s           = 0;
+  apState -> b_o_s           = 0;
+  apState -> pageno          = -1;
+  apState -> packetno        = 0;
+  apState -> granulepos      = 0;
+ }  /* end if */
+}  /* end ogg_stream_reset */
+
 void ogg_sync_clear ( ogg_sync_state* apSS ) {
  if ( apSS -> data ) free ( apSS -> data );
  ogg_sync_init ( apSS );
 }  /* end ogg_sync_clear */
+
+void ogg_sync_reset ( ogg_sync_state* apSS ) {
+ if ( apSS ) {
+  apSS -> fill        = 0;
+  apSS -> returned    = 0;
+  apSS -> unsynced    = 0;
+  apSS -> headerbytes = 0;
+  apSS -> bodybytes   = 0;
+ }  /* end if */
+}  /* end ogg_sync_reset */
 
 static void inline _v_readstring ( oggpack_buffer* apBuf, char* apData, int anBytes ) {
  while ( anBytes-- ) *apData++ = oggpack_read ( apBuf, 8 );
@@ -5088,16 +5123,18 @@ int vorbis_synthesis_read ( vorbis_dsp_state* apDSP, int aN ) {
 }  /* end vorbis_synthesis_read */
 
 typedef struct SMS_Codec_OGGVContext {
- ogg_sync_state   m_SyncState;
- ogg_stream_state m_StrmState;
- ogg_page         m_Page;
- ogg_packet       m_Packet;
- vorbis_info      m_Info;
- vorbis_comment   m_Comment;
- vorbis_dsp_state m_DSP;
- vorbis_block     m_Block;
- char*            m_pBuf;
- int              m_I;
+ ogg_sync_state    m_SyncState;
+ ogg_stream_state  m_StrmState;
+ ogg_page          m_Page;
+ ogg_packet        m_Packet;
+ vorbis_info       m_Info;
+ vorbis_comment    m_Comment;
+ vorbis_dsp_state  m_DSP;
+ vorbis_block      m_Block;
+ char*             m_pBuf;
+ int               m_I;
+ s64               m_PacketNo;
+ SMS_CodecContext* m_pActive;
  void    ( *PCMSyn ) ( short*, float**, int );
  int32_t ( *Decode ) ( SMS_CodecContext*, SMS_RingBuffer*, SMS_RingBuffer* );
 } SMS_Codec_OGGVContext;
@@ -5106,6 +5143,23 @@ static SMS_Codec_OGGVContext s_OGGVCtx __attribute__(   (  section( ".bss" )  ) 
 
 extern void _pcm_syn1 ( short*, float**, int );
 extern void _pcm_syn2 ( short*, float**, int );
+
+static void _oggv_clear ( void ) {
+
+ ogg_stream_clear     ( &s_OGGVCtx.m_StrmState );
+ vorbis_block_clear   ( &s_OGGVCtx.m_Block     );
+ vorbis_dsp_clear     ( &s_OGGVCtx.m_DSP       );
+ vorbis_comment_clear ( &s_OGGVCtx.m_Comment   );
+ vorbis_info_clear    ( &s_OGGVCtx.m_Info      );
+ ogg_sync_clear       ( &s_OGGVCtx.m_SyncState );
+
+ s_OGGVCtx.m_I        = 0;
+ s_OGGVCtx.m_PacketNo = 0;
+ s_OGGVCtx.m_pActive  = NULL;
+
+}  /* end _oggv_clear */
+
+static int32_t _decode_pkt ( SMS_CodecContext*, SMS_RingBuffer*, SMS_RingBuffer* );
 
 void SMS_Codec_OGGV_Open ( SMS_CodecContext* apCtx ) {
 
@@ -5121,15 +5175,68 @@ void SMS_Codec_OGGV_Open ( SMS_CodecContext* apCtx ) {
 
 static int32_t OGGV_Init ( SMS_CodecContext* apCtx ) {
 
- ogg_stream_clear     ( &s_OGGVCtx.m_StrmState );
- vorbis_block_clear   ( &s_OGGVCtx.m_Block     );
- vorbis_dsp_clear     ( &s_OGGVCtx.m_DSP       );
- vorbis_comment_clear ( &s_OGGVCtx.m_Comment   );
- vorbis_info_clear    ( &s_OGGVCtx.m_Info      );
- ogg_sync_clear       ( &s_OGGVCtx.m_SyncState );
+ _oggv_clear ();
 
- s_OGGVCtx.m_I     = 0;
- s_OGGVCtx.Decode  = _decode_start;
+ if ( apCtx && apCtx -> m_pUserData && apCtx -> m_UserDataLen >= 12 ) {
+
+  const unsigned char* lpPtr = ( const unsigned char* )apCtx -> m_pUserData;
+  const unsigned char* lpEnd = lpPtr + apCtx -> m_UserDataLen;
+  int                  i;
+
+  vorbis_info_init    ( &s_OGGVCtx.m_Info    );
+  vorbis_comment_init ( &s_OGGVCtx.m_Comment );
+
+  for ( i = 0; i < 3; ++i ) {
+
+   uint32_t   lLen;
+   ogg_packet lPkt;
+
+   if ( lpEnd - lpPtr < 4 ) {
+    _oggv_clear ();
+    return 0;
+   }  /* end if */
+
+   memcpy ( &lLen, lpPtr, 4 );
+   lpPtr += 4;
+
+   if ( lLen > ( uint32_t )( lpEnd - lpPtr ) ) {
+    _oggv_clear ();
+    return 0;
+   }  /* end if */
+
+   memset ( &lPkt, 0, sizeof ( lPkt ) );
+   lPkt.packet   = ( unsigned char* )lpPtr;
+   lPkt.bytes    = ( int )lLen;
+   lPkt.b_o_s    = ( i == 0 );
+   lPkt.packetno = i;
+
+   if (  vorbis_synthesis_headerin ( &s_OGGVCtx.m_Info, &s_OGGVCtx.m_Comment, &lPkt ) < 0  ) {
+    _oggv_clear ();
+    return 0;
+   }  /* end if */
+
+   lpPtr += lLen;
+
+  }  /* end for */
+
+  if ( s_OGGVCtx.m_Info.channels < 1 || s_OGGVCtx.m_Info.channels > 2 ) {
+   _oggv_clear ();
+   return 0;
+  }  /* end if */
+
+  vorbis_synthesis_init ( &s_OGGVCtx.m_DSP, &s_OGGVCtx.m_Info  );
+  vorbis_block_init     ( &s_OGGVCtx.m_DSP, &s_OGGVCtx.m_Block );
+
+  s_OGGVCtx.PCMSyn     = s_OGGVCtx.m_Info.channels == 1 ? _pcm_syn1 : _pcm_syn2;
+  s_OGGVCtx.m_PacketNo = 3;
+  s_OGGVCtx.m_pActive  = apCtx;
+  s_OGGVCtx.Decode     = _decode_pkt;
+
+ } else {
+
+  s_OGGVCtx.Decode = _decode_start;
+
+ }  /* end else */
 
  return 1;
 
@@ -5137,7 +5244,7 @@ static int32_t OGGV_Init ( SMS_CodecContext* apCtx ) {
 
 static void OGGV_Destroy ( SMS_CodecContext* apCtx ) {
 
- OGGV_Init ( apCtx );
+ _oggv_clear ();
 
 }  /* end OGGV_Destroy */
 
@@ -5446,6 +5553,60 @@ __asm__(
  ".set reorder\n\t"
 );
 
+static void _emit_vorbis_packet ( SMS_RingBuffer* apOutput, ogg_packet* apPacket ) {
+
+ float** lppPCM;
+ int     lnSamples;
+ int     lnChannels = s_OGGVCtx.m_Info.channels;
+
+ if (  vorbis_synthesis ( &s_OGGVCtx.m_Block, apPacket ) == 0  )
+  vorbis_synthesis_blockin ( &s_OGGVCtx.m_DSP, &s_OGGVCtx.m_Block );
+
+ while (   (  lnSamples = vorbis_synthesis_pcmout ( &s_OGGVCtx.m_DSP, &lppPCM )  ) > 0   ) {
+
+  short* lpSamples;
+  int    lnAlloc;
+
+  if ( lnSamples > 1024 ) lnSamples = 1024;
+
+  lnAlloc   = lnSamples << lnChannels;
+  lpSamples = ( short* )SMS_RingBufferAlloc ( apOutput, lnAlloc + 80 );
+
+  lpSamples += 32;
+  *( int* )lpSamples = lnAlloc;
+  lpSamples += 8;
+  s_OGGVCtx.PCMSyn ( lpSamples, lppPCM, lnSamples );
+  apOutput -> UserCB ( apOutput );
+  vorbis_synthesis_read ( &s_OGGVCtx.m_DSP, lnSamples );
+  RotateThreadReadyQueue ( SMS_THREAD_PRIORITY );
+
+ }  /* end while */
+
+}  /* end _emit_vorbis_packet */
+
+static int32_t _decode_pkt ( SMS_CodecContext* apCtx, SMS_RingBuffer* apOutput, SMS_RingBuffer* apInput ) {
+
+ SMS_AVPacket* lpPck = apInput ? ( SMS_AVPacket* )apInput -> m_pOut : NULL;
+ ogg_packet    lPkt;
+
+ if ( s_OGGVCtx.m_pActive != apCtx ) {
+  if (  !OGGV_Init ( apCtx )  ) return 0;
+ }  /* end if */
+
+ if ( !lpPck || !lpPck -> m_Size ) return 0;
+
+ memset ( &lPkt, 0, sizeof ( lPkt ) );
+ lPkt.packet     = lpPck -> m_pData;
+ lPkt.bytes      = lpPck -> m_Size;
+ lPkt.granulepos = -1;
+ lPkt.packetno   = s_OGGVCtx.m_PacketNo++;
+
+ _emit_vorbis_packet ( apOutput, &lPkt );
+
+ return 0;
+
+}  /* end _decode_pkt */
+
 static int32_t _decode_pcm ( SMS_CodecContext* apCtx, SMS_RingBuffer* apOutput, SMS_RingBuffer* apInput ) {
 
  int           lnBytes;
@@ -5473,36 +5634,7 @@ static int32_t _decode_pcm ( SMS_CodecContext* apCtx, SMS_RingBuffer* apOutput, 
 
       break;
 
-     else if ( lRes > 0 ) {
-
-      float** lppPCM;
-      int     lnSamples;
-      int     lnChannels = s_OGGVCtx.m_Info.channels;
-
-      if (  vorbis_synthesis ( &s_OGGVCtx.m_Block, &s_OGGVCtx.m_Packet ) == 0  )
-       vorbis_synthesis_blockin ( &s_OGGVCtx.m_DSP, &s_OGGVCtx.m_Block );
-
-      while (   (  lnSamples = vorbis_synthesis_pcmout ( &s_OGGVCtx.m_DSP, &lppPCM )  ) > 0   ) {
-
-       short* lpSamples;
-       int    lnAlloc;
-
-       if ( lnSamples > 1024 ) lnSamples = 1024;
-
-       lnAlloc   = lnSamples << lnChannels;
-       lpSamples = ( short* )SMS_RingBufferAlloc ( apOutput, lnAlloc + 80 );
-
-       lpSamples += 32;
-       *( int* )lpSamples = lnAlloc;
-       lpSamples += 8;
-       s_OGGVCtx.PCMSyn ( lpSamples, lppPCM, lnSamples );
-       apOutput -> UserCB ( apOutput );
-       vorbis_synthesis_read ( &s_OGGVCtx.m_DSP, lnSamples );
-       RotateThreadReadyQueue ( SMS_THREAD_PRIORITY );
-
-      }  /* end while */
-
-     }  /* end if */
+     else if ( lRes > 0 ) _emit_vorbis_packet ( apOutput, &s_OGGVCtx.m_Packet );
 
     }  /* end while */
 

@@ -325,6 +325,28 @@ static void _start_threads ( void ) {
 
 }  /* end _start_threads */
 
+static unsigned char* s_pVPBuff;
+static unsigned char* s_pAPBuff;
+static unsigned char* s_pSPBuff SMS_BSS_SECTION;
+
+static void _consume_subrip_pkt ( SMS_Stream* apStm, int aStmIdx ) {
+
+ SMS_RingBuffer* lpRB  = apStm -> m_pPktBuf;
+ SMS_AVPacket*   lpPkt;
+
+ SMS_RingBufferPost ( lpRB );
+ lpPkt = ( SMS_AVPacket* )SMS_RingBufferWait ( lpRB );
+
+ if ( s_Player.m_pSubCtx && aStmIdx == s_Player.m_SubIdx )
+  SubtitleContext_Push (
+   lpPkt -> m_PTS, lpPkt -> m_PTS + lpPkt -> m_Duration,
+   ( const char* )lpPkt -> m_pData, lpPkt -> m_Size
+  );
+
+ SMS_RingBufferFree ( lpRB, lpPkt -> m_Size + 64 );
+
+}  /* end _consume_subrip_pkt */
+
 static void _block_callback ( SMS_RingBuffer* apRB ) {
 
  int i;
@@ -363,7 +385,9 @@ static int _fill_packet_queues ( void ) {
 
   if (   (  lSize = s_Player.m_pCont -> ReadPacket ( s_Player.m_pCont, &lStmIdx )  ) <= 0   ) break;
 
-  SMS_RingBufferPost ( lpStms[ lStmIdx ] -> m_pPktBuf );
+  if ( lpStms[ lStmIdx ] -> m_pCodec -> m_ID == SMS_CodecID_SUBRIP )
+   _consume_subrip_pkt ( lpStms[ lStmIdx ], lStmIdx );
+  else SMS_RingBufferPost ( lpStms[ lStmIdx ] -> m_pPktBuf );
 
  }  /* end while */
 
@@ -1025,6 +1049,12 @@ static int _sms_play ( void* apPlayer ) {
 
    }  /* end else */
 
+  } else if ( s_Player.m_SubIdx >= 0 && !( s_Player.m_Flags & SMS_FLAGS_DXSB ) ) {
+
+   s_Player.m_pSubCtx = SubtitleContext_InitStream (
+    s_Player.m_PDW22Ratio, s_Player.m_PDW22Base
+   );
+
   }  /* end if */
 
   FFwdFunc = _FFwd_AV;
@@ -1435,7 +1465,9 @@ skip:
 
   }  /* end else */
 
-  SMS_RingBufferPost ( lpStms[ lPktIdx ] -> m_pPktBuf );
+  if ( lpStms[ lPktIdx ] -> m_pCodec -> m_ID == SMS_CodecID_SUBRIP )
+   _consume_subrip_pkt ( lpStms[ lPktIdx ], lPktIdx );
+  else SMS_RingBufferPost ( lpStms[ lPktIdx ] -> m_pPktBuf );
 
  }  /* end while */
 
@@ -1564,6 +1596,11 @@ static void _Destroy ( void* apPlayer ) {
  if ( s_pVPBuff ) {
   free ( s_pVPBuff );
   s_pVPBuff = NULL;
+ }  /* end if */
+
+ if ( s_pSPBuff ) {
+  free ( s_pSPBuff );
+  s_pSPBuff = NULL;
  }  /* end if */
 
  s_Player.m_pIPUCtx -> Destroy ();
@@ -1712,10 +1749,12 @@ SMS_Player* SMS_InitPlayer ( FileContext* apFileCtx, FileContext* apSubFileCtx, 
 
  s_pVideoBuffer        = NULL;
  s_pAudioBuffer        = NULL;
+ s_pSPBuff             = NULL;
  s_Player.m_Flags     &= ~SMS_FLAGS_DYNMSK;
  s_Player.m_AudioTime  = 0L;
  s_Player.m_VideoTime  = 0L;
  s_Player.m_EOF        = 0;
+ s_Player.m_SubIdx     = -1;
  s_Player.m_pErrorMsg  = &STR_UNSUPPORTED_FILE;
  s_Player.m_PDW22Base  = 1;
  s_Player.m_PDW22Ratio = 1;
@@ -1746,6 +1785,8 @@ SMS_Player* SMS_InitPlayer ( FileContext* apFileCtx, FileContext* apSubFileCtx, 
    ee_thread_t lThread;
    int         lSubStm[ MAX_SUB ];
    int         lSubIdx = 0;
+   int         lTextSubStm[ MAX_SUB ];
+   int         lTextSubIdx = 0;
 
    s_Player.m_VideoIdx = 0x80000000;
    s_Player.m_AudioIdx = 0x80000000;
@@ -1826,6 +1867,10 @@ addSub:
 
      }  /* end if */
 
+    } else if ( lpStm -> m_pCodec -> m_ID == SMS_CodecID_SUBRIP ) {
+
+     if ( lTextSubIdx < MAX_SUB ) lTextSubStm[ lTextSubIdx++ ] = i;
+
     }  /* end if */
 
    }  /* end for */
@@ -1851,6 +1896,22 @@ addSub:
       s_Player.m_pCont -> m_pStm[  lSubStm[ i ]  ] -> m_Flags   |= SMS_STRM_FLAGS_SUBTL;
       s_Player.m_pCont -> m_pStm[  lSubStm[ i ]  ] -> m_pPktBuf  = lpVideoBuffer;
       SMS_RingBufferAddRef ( lpVideoBuffer );
+     }  /* end for */
+
+    } else if ( lTextSubIdx && !apSubFileCtx ) {
+
+     SMS_RingBuffer* lpSubBuffer;
+
+     s_pSPBuff   = SMS_SyncMalloc ( 16384 );
+     lpSubBuffer = SMS_RingBufferInit ( s_pSPBuff, 16384 );
+     SMS_RingBufferName ( lpSubBuffer, "subtitle-packets" );
+
+     s_Player.m_SubIdx = lTextSubStm[ 0 ];
+
+     for ( i = 0; i < lTextSubIdx; ++i ) {
+      s_Player.m_pCont -> m_pStm[  lTextSubStm[ i ]  ] -> m_Flags   |= SMS_STRM_FLAGS_SUBTL;
+      s_Player.m_pCont -> m_pStm[  lTextSubStm[ i ]  ] -> m_pPktBuf  = lpSubBuffer;
+      if ( i ) SMS_RingBufferAddRef ( lpSubBuffer );
      }  /* end for */
 
     }  /* end if */
@@ -1930,7 +1991,8 @@ error:
    * Its packet ring was destroyed with the container above. */
   free ( s_pAPBuff );
   free ( s_pVPBuff );
-  s_pAPBuff = s_pVPBuff = NULL;
+  free ( s_pSPBuff );
+  s_pAPBuff = s_pVPBuff = s_pSPBuff = NULL;
   if (  ( int )apFileCtx > 0 && apSubFileCtx  ) apSubFileCtx -> Destroy ( apSubFileCtx );
 
  }  /* end else */

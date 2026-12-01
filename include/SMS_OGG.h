@@ -25,6 +25,14 @@
 #define OV_ENOTAUDIO  -135
 #define OV_EBADPACKET -136
 
+#define OGM_PACKET_TYPE_HEADER  0x01
+#define OGM_PACKET_TYPE_COMMENT 0x03
+#define OGM_PACKET_TYPE_DATA    0x00
+#define OGM_PACKET_TYPE_BITS    0x07
+#define OGM_PACKET_LEN_BITS01   0xC0
+#define OGM_PACKET_LEN_BITS2    0x02
+#define OGM_PACKET_IS_SYNCPOINT 0x08
+
 typedef void vorbis_info_floor;
 typedef void vorbis_info_mapping;
 typedef void vorbis_info_residue;
@@ -86,6 +94,32 @@ typedef struct ogg_packet {
  s64            granulepos;
  s64            packetno;
 } ogg_packet;
+
+typedef struct ogg_stream_header_video {
+ int32_t width;
+ int32_t height;
+} ogg_stream_header_video;
+
+typedef struct ogg_stream_header_audio {
+ int16_t channels;
+ int16_t blockalign;
+ int32_t avgbytespersec;
+} ogg_stream_header_audio;
+
+typedef struct ogg_stream_header {
+ char    streamtype[ 8 ];
+ char    subtype   [ 4 ];
+ int32_t size;
+ int64_t time_unit;
+ int64_t samples_per_unit;
+ int32_t default_len;
+ int32_t buffersize;
+ int16_t bits_per_sample;
+ union {
+  ogg_stream_header_video video;
+  ogg_stream_header_audio audio;
+ } sh;
+} ogg_stream_header;
 
 typedef struct vorbis_info {
  int   version;
@@ -250,9 +284,14 @@ char* ogg_sync_buffer       ( ogg_sync_state*, int                );
 int   ogg_sync_wrote        ( ogg_sync_state*, int                );
 int   ogg_sync_pageout      ( ogg_sync_state*, ogg_page*          );
 int   ogg_sync_pageseek     ( ogg_sync_state*, ogg_page*          );
+void  ogg_sync_reset        ( ogg_sync_state*                     );
 void  ogg_page_checksum_set ( ogg_page*                           );
 int   ogg_page_serialno     ( ogg_page*                           );
+s64   ogg_page_granulepos   ( ogg_page*                           );
+int   ogg_page_pageno       ( ogg_page*                           );
+int   ogg_page_packets      ( ogg_page*                           );
 int   ogg_stream_init       ( ogg_stream_state*, int              );
+void  ogg_stream_reset      ( ogg_stream_state*                   );
 int   ogg_stream_pagein     ( ogg_stream_state*, ogg_page*        );
 int   _ogg_packetout        ( ogg_stream_state*, ogg_packet*, int );
 void  ogg_stream_clear      ( ogg_stream_state*                   );
