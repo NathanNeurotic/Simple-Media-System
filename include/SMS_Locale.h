@@ -427,6 +427,7 @@ extern char     g_pPFS      [] __attribute__(   (  aligned( 1 ), section( ".data
 extern char     g_pQuote    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pPeriod   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pJPEG     [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
+extern char     g_pMKV      [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 
 extern char     g_pExec0    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pExec1    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
