@@ -76,6 +76,7 @@ char g_pPFS      [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) 
 char g_pQuote    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "'";
 char g_pPeriod   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "...";
 char g_pJPEG     [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "JPEG";
+char g_pMKV      [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "MKV";
 
 static char s_pAvailableMedia [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "Available media:  ";
 static char s_pNone           [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   ) = "none";

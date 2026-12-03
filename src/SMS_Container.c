@@ -20,6 +20,7 @@
 #include "SMS_ContainerFLAC.h"
 #include "SMS_ContainerAC3.h"
 #include "SMS_ContainerJPG.h"
+#include "SMS_ContainerMKV.h"
 #include "SMS_List.h"
 
 #include <malloc.h>
@@ -56,6 +57,7 @@ static const ContainerCreator s_CCreator[] = {
  SMS_GetContainerM3U,
  SMS_GetContainerMOV,   /* index 11 -- MUST equal SMS_CONTAINER_MOV. Was absent entirely, so
                          * the video-preserving ISO-BMFF demuxer was compiled-in dead code. */
+ SMS_GetContainerMKV,   /* index 12 -- MUST equal SMS_CONTAINER_MKV. */
  NULL
 };
 
@@ -176,7 +178,8 @@ SMS_Container* SMS_GetContainer ( FileContext* apFileCtx, int aPrefCont ) {
    static const char s_Crumbs[ sizeof ( s_CCreator ) / sizeof ( s_CCreator[ 0 ] ) ][ 12 ] = {
     "probe avi",  "probe asf",  "probe ogg",  "probe m4a",
     "probe flac", "probe aac",  "probe mp3",  "probe ac3",
-    "probe mpg",  "probe jpg",  "probe m3u",  "probe mov"
+    "probe mpg",  "probe jpg",  "probe m3u",  "probe mov",
+    "probe mkv"
    };
 #endif
 
