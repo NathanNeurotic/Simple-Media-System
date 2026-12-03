@@ -288,8 +288,6 @@ void  ogg_sync_reset        ( ogg_sync_state*                     );
 void  ogg_page_checksum_set ( ogg_page*                           );
 int   ogg_page_serialno     ( ogg_page*                           );
 s64   ogg_page_granulepos   ( ogg_page*                           );
-int   ogg_page_pageno       ( ogg_page*                           );
-int   ogg_page_packets      ( ogg_page*                           );
 int   ogg_stream_init       ( ogg_stream_state*, int              );
 void  ogg_stream_reset      ( ogg_stream_state*                   );
 int   ogg_stream_pagein     ( ogg_stream_state*, ogg_page*        );
