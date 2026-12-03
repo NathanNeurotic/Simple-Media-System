@@ -569,7 +569,6 @@ static int _probe_ogm_bos ( SMS_Container* apCont, ogg_page* apPage, int* apTota
 
     } else if (  !strncmp ( lHdr.streamtype, s_pAudio, 5 )  ) {
 
-     int     lTag = _parse_hex4 ( lHdr.subtype );
      int64_t lSR  = lHdr.time_unit > 0 ? ( 10000000LL * lHdr.samples_per_unit ) / lHdr.time_unit : 48000;
 
      if ( lSR <= 0 ) lSR = 48000;
@@ -578,8 +577,12 @@ static int _probe_ogm_bos ( SMS_Container* apCont, ogg_page* apPage, int* apTota
      lpStm   -> m_Flags     |= SMS_STRM_FLAGS_AUDIO;
      lpStm   -> m_SampleRate = ( int32_t )lSR;
 
-     lpCodecCtx -> m_Tag           = lTag >= 0 ? ( uint32_t )lTag : SMS_GetFourCC ( lHdr.subtype );
+     lpCodecCtx -> m_Tag           = SMS_GetFourCC ( lHdr.subtype );
      lpCodecCtx -> m_ID            = SMS_CodecGetID ( SMS_CodecTypeAudio, lpCodecCtx -> m_Tag );
+     if ( !lpCodecCtx -> m_ID ) {
+      lpCodecCtx -> m_Tag          = _parse_hex4 ( lHdr.subtype );
+      lpCodecCtx -> m_ID           = lpCodecCtx -> m_Tag > 0 ? SMS_CodecGetID ( SMS_CodecTypeAudio, lpCodecCtx -> m_Tag ) : SMS_CodecID_NULL;
+     }
      lpCodecCtx -> m_Type          = lpCodecCtx -> m_ID != SMS_CodecID_NULL ? SMS_CodecTypeAudio : SMS_CodecTypeUnknown;
      lpCodecCtx -> m_Channels      = lHdr.sh.audio.channels > 0 ? lHdr.sh.audio.channels : 2;
      lpCodecCtx -> m_BlockAlign    = lHdr.sh.audio.blockalign;
