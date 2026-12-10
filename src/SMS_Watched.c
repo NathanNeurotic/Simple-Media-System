@@ -22,11 +22,13 @@
  * when the partition is mounted ). The player records and the browser looks up through the same
  * _key, so both sides always agree.
  *
- * SMB: same problem, every share is opened on the same g_pSMBS prefix. _action_share hands the
- * opened share name to SMS_WatchedShare, and paths under g_pSMBS are keyed as
- * "//<server IP>/<share>|<path>" ( g_Config.m_SMBIP names the server ). The share name lives here,
- * in a -G0 object, behind a function: an extern array would be addressed through the full
- * small-data window by the -G8192 callers. */
+ * SMB: same problem, every share is opened on the same g_pSMBS prefix. _smb_logon hands the
+ * server it actually logged on to ( SMS_WatchedServer ), _action_share the share it opened
+ * ( SMS_WatchedShare ), and paths under g_pSMBS are keyed as "//<IP>:<port>/<share>|<path>".
+ * g_Config.m_SMBIP is NOT used: when it is empty or names no configured server, _lookup_login_info
+ * falls back to the first server and m_SMBIP stays as it was. Both names live here, in a -G0
+ * object, behind functions: an extern array would be addressed through the full small-data
+ * window by the -G8192 callers. */
 #include "SMS.h"
 #include "SMS_Watched.h"
 #include "SMS_List.h"
@@ -36,6 +38,7 @@
 #include "SMS_FileDir.h"
 
 #include <fileio.h>
+#include <stdio.h>
 #include <string.h>
 
 #define WTC_SIZE 256
@@ -126,7 +129,19 @@ void SMS_WatchedLoad ( void ) {
 
 }  /* end SMS_WatchedLoad */
 
-static char s_Share[ 256 ];
+static char s_Share [ 256 ];
+static char s_Server[  24 ];   /* "255.255.255.255:65535" */
+
+void SMS_WatchedServer ( const char* apIP, int aPort ) {
+
+ if ( !apIP || !apIP[ 0 ] ) {
+  s_Server[ 0 ] = '\0';
+  return;
+ }  /* end if */
+
+ snprintf ( s_Server, sizeof ( s_Server ), "%.15s:%d", apIP, aPort );
+
+}  /* end SMS_WatchedServer */
 
 void SMS_WatchedShare ( const char* apShare ) {
 
@@ -139,7 +154,7 @@ void SMS_WatchedShare ( const char* apShare ) {
 
 static const char* _key ( const char* apPath ) {
 
- static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + sizeof ( g_Config.m_SMBIP ) + sizeof ( s_Share ) + 4 ];
+ static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + sizeof ( s_Server ) + sizeof ( s_Share ) + 4 ];
 
  if ( !apPath ) return apPath;
 
@@ -155,12 +170,12 @@ static const char* _key ( const char* apPath ) {
 
  }  /* end if */
 
- if (  s_Share[ 0 ] && !strncmp (  apPath, g_pSMBS, strlen ( g_pSMBS )  )  ) {
+ if (  s_Server[ 0 ] && s_Share[ 0 ] && !strncmp (  apPath, g_pSMBS, strlen ( g_pSMBS )  )  ) {
 
-  if (  strlen ( g_Config.m_SMBIP ) + strlen ( s_Share ) + strlen ( apPath ) + 5 > sizeof ( s_Key )  ) return apPath;
+  if (  strlen ( s_Server ) + strlen ( s_Share ) + strlen ( apPath ) + 5 > sizeof ( s_Key )  ) return apPath;
 
   strcpy ( s_Key, "//"              );
-  strcat ( s_Key, g_Config.m_SMBIP  );
+  strcat ( s_Key, s_Server          );
   strcat ( s_Key, "/"               );
   strcat ( s_Key, s_Share           );
   strcat ( s_Key, "|"               );
