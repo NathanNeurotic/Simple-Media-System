@@ -23,6 +23,7 @@ int  SMS_WatchedLook   ( const char* );
 void SMS_WatchedAdd    ( const char* );
 int  SMS_WatchedRemove ( const char* );
 void SMS_WatchedSave   ( void        );
+void SMS_WatchedShare  ( const char* );
 
 #ifdef __cplusplus
 }

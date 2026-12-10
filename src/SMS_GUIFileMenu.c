@@ -1240,6 +1240,8 @@ static void _action_share ( GUIFileMenu* apMenu, int afPopup ) {
 
  }  /* end if */
 
+ SMS_WatchedShare ( NULL );   /* no share open until OPENSHARE succeeds */
+
  memset ( &lOpen, 0, sizeof ( lOpen ) );
 
  strncpy (
@@ -1273,6 +1275,7 @@ static void _action_share ( GUIFileMenu* apMenu, int afPopup ) {
  if ( lRes == 0 ) {
 
   g_SMBU = 0;
+  SMS_WatchedShare ( lOpen.ShareName );   /* watched keys tell shares apart */
 
   *( unsigned int* )g_CWD   = *( int* )g_pSMBS;
   g_CWD[ 4 ]                = '\x00';

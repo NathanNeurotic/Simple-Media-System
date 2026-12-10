@@ -20,13 +20,20 @@
  * "Episode01.avi" on one partition from the same relative path on another. Paths under g_pPFS
  * are therefore keyed as "<partition>|<path>" ( g_Config.m_Partition, set by _action_partition
  * when the partition is mounted ). The player records and the browser looks up through the same
- * _key, so both sides always agree. */
+ * _key, so both sides always agree.
+ *
+ * SMB: same problem, every share is opened on the same g_pSMBS prefix. _action_share hands the
+ * opened share name to SMS_WatchedShare, and paths under g_pSMBS are keyed as
+ * "//<server IP>/<share>|<path>" ( g_Config.m_SMBIP names the server ). The share name lives here,
+ * in a -G0 object, behind a function: an extern array would be addressed through the full
+ * small-data window by the -G8192 callers. */
 #include "SMS.h"
 #include "SMS_Watched.h"
 #include "SMS_List.h"
 #include "SMS_MC.h"
 #include "SMS_Config.h"
 #include "SMS_Locale.h"
+#include "SMS_FileDir.h"
 
 #include <fileio.h>
 #include <string.h>
@@ -119,20 +126,51 @@ void SMS_WatchedLoad ( void ) {
 
 }  /* end SMS_WatchedLoad */
 
+static char s_Share[ 256 ];
+
+void SMS_WatchedShare ( const char* apShare ) {
+
+ if ( !apShare ) apShare = "";
+
+ strncpy ( s_Share, apShare, sizeof ( s_Share ) - 1 );
+ s_Share[ sizeof ( s_Share ) - 1 ] = '\0';
+
+}  /* end SMS_WatchedShare */
+
 static const char* _key ( const char* apPath ) {
 
- static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + 2 ];
+ static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + sizeof ( g_Config.m_SMBIP ) + sizeof ( s_Share ) + 4 ];
 
- unsigned int lPFS = strlen ( g_pPFS );
+ if ( !apPath ) return apPath;
 
- if (  !apPath || !g_Config.m_Partition[ 0 ] || strncmp ( apPath, g_pPFS, lPFS )  ) return apPath;
- if (  strlen ( g_Config.m_Partition ) + strlen ( apPath ) + 2 > sizeof ( s_Key )  ) return apPath;
+ if (  g_Config.m_Partition[ 0 ] && !strncmp (  apPath, g_pPFS, strlen ( g_pPFS )  )  ) {
 
- strcpy ( s_Key, g_Config.m_Partition );
- strcat ( s_Key, "|"                  );
- strcat ( s_Key, apPath               );
+  if (  strlen ( g_Config.m_Partition ) + strlen ( apPath ) + 2 > sizeof ( s_Key )  ) return apPath;
 
- return s_Key;
+  strcpy ( s_Key, g_Config.m_Partition );
+  strcat ( s_Key, "|"                  );
+  strcat ( s_Key, apPath               );
+
+  return s_Key;
+
+ }  /* end if */
+
+ if (  s_Share[ 0 ] && !strncmp (  apPath, g_pSMBS, strlen ( g_pSMBS )  )  ) {
+
+  if (  strlen ( g_Config.m_SMBIP ) + strlen ( s_Share ) + strlen ( apPath ) + 5 > sizeof ( s_Key )  ) return apPath;
+
+  strcpy ( s_Key, "//"              );
+  strcat ( s_Key, g_Config.m_SMBIP  );
+  strcat ( s_Key, "/"               );
+  strcat ( s_Key, s_Share           );
+  strcat ( s_Key, "|"               );
+  strcat ( s_Key, apPath            );
+
+  return s_Key;
+
+ }  /* end if */
+
+ return apPath;
 
 }  /* end _key */
 
