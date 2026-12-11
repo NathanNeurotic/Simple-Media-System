@@ -41,19 +41,22 @@ plays and the file extensions SMS looks for.</p>
 <thead><tr><th>Container</th><th>Supported video codec</th><th>Extensions</th></tr></thead>
 <tbody>
 <tr><td><b>AVI</b></td><td>MPEG-4 Part 2 / ASP (DivX, Xvid and Microsoft MPEG-4 v3 tags)</td><td><code>.avi</code> <code>.divx</code> <code>.xvid</code></td></tr>
+<tr><td><b>Matroska (MKV)</b></td><td>MPEG-4 Part 2 / ASP (DivX, Xvid, <code>mp4v</code>, Microsoft MPEG-4 v3) and MPEG-1 / MPEG-2</td><td><code>.mkv</code></td></tr>
 <tr><td><b>MP4 / ISO-BMFF</b></td><td>MPEG-4 Part 2 (<code>mp4v</code>)</td><td><code>.mp4</code></td></tr>
 <tr><td><b>MPEG program stream</b></td><td>MPEG-1 / MPEG-2</td><td><code>.mpg</code> <code>.mpeg</code></td></tr>
+<tr><td><b>OGM (Ogg Media)</b></td><td>MPEG-4 Part 2 / ASP (DivX, Xvid, <code>mp4v</code> and Microsoft MPEG-4 v3 tags)</td><td><code>.ogm</code></td></tr>
 </tbody>
 </table>
 
 <div class="callout red"><div class="h">Modern video codecs are not supported</div>
-<b>H.264/AVC, H.265/HEVC, VP9 and AV1 are not decoded.</b> An MP4 carrying one of those video codecs may still play
-its AAC soundtrack, which looks like successful audio-only playback, but that does not mean the video codec is
-supported. WMV video is also not registered; <code>.wma</code> is a standalone Windows Media <i>audio</i> route.</div>
+<b>H.264/AVC, H.265/HEVC, VP9 and AV1 are not decoded.</b> An MP4 or MKV carrying one of those video codecs may still play
+its supported audio track, which looks like successful audio-only playback, but that does not mean the video codec is
+supported. Native Ogg Theora video is also not supported in OGM/OGG, and WMV video is not registered; <code>.wma</code> is a standalone Windows Media <i>audio</i> route.</div>
 
 <p>Audio inside a video (the soundtrack) is decoded by the same engine that plays standalone music files, so a
-movie can carry an MP3, AAC, AC3, or other supported audio track. For the full audio picture — including playlists
-and standalone music — see <a href="audio.html">Audio &amp; Playlists</a>.</p>
+movie can carry an MP3, AAC, AC3, Vorbis, FLAC, DTS, or other supported audio track. MKV (<code>S_TEXT/UTF8</code>,
+<code>S_TEXT/ASCII</code>) and OGM (<code>text</code>) also support embedded text subtitles alongside external subtitle files.
+For the full audio picture — including playlists and standalone music — see <a href="audio.html">Audio &amp; Playlists</a>.</p>
 
 <h2 id="implementation-limits">Exact implementation limits</h2>
 <p>These source constraints and portable targets do not establish playback speed:</p>
@@ -67,7 +70,7 @@ dimension is greater than 1024.</td></tr>
 rate table, including MPEG-2 extensions.</td></tr>
 <tr><td>Compressed video packet/sample</td><td><b>2,097,088 bytes</b></td><td>The 2 MiB packet ring minus its
 mandatory 64-byte allocation overhead.</td></tr>
-<tr><td>Streams/tracks</td><td><b>Eight table slots; MP4/MPEG-PS retain at most seven usable streams</b></td><td>The container-wide stream table includes video, audio and
+<tr><td>Streams/tracks</td><td><b>Eight table slots; MP4/MPEG-PS/MKV/OGM retain at most seven usable streams</b></td><td>The container-wide stream table includes video, audio and
 subtitle tracks.</td></tr>
 <tr><td>Portable file-size target</td><td><b>below 2 GiB</b> (at most 2,147,483,647 bytes)</td><td>Common fio/fileXio paths take signed 32-bit seek offsets. Driver-specific sequential behavior does not establish portable playback above this boundary.</td></tr>
 </tbody>
