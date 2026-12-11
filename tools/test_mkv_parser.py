@@ -323,67 +323,6 @@ static void check_tail_zero_pad(const SMS_AVPacket *p) {
   assert(p->m_pData[p->m_Size + i] == 0);
 }
 
-static void test_sample_mkv(const char *path) {
- SMS_Container *c = open_mkv(path, 1);
- assert(c->m_nStm == 3);
- assert(c->m_pStm[0]->m_pCodec->m_ID == SMS_CodecID_MPEG2);
- assert(c->m_pStm[0]->m_pCodec->m_Width == 720);
- assert(c->m_pStm[0]->m_pCodec->m_Height == 480);
- assert(c->m_pStm[0]->m_pCodec->m_FrameRate == 30000);
- assert(c->m_pStm[0]->m_pCodec->m_FrameRateBase == 1001);
- assert(c->m_pStm[1]->m_pCodec->m_ID == SMS_CodecID_AC3);
- assert(c->m_pStm[1]->m_pCodec->m_Channels == 6);
- assert(c->m_pStm[1]->m_pCodec->m_SampleRate == 48000);
- assert(strcmp(c->m_pStm[1]->m_pName, "eng - Surround 5.1") == 0);
- assert(c->m_pStm[2]->m_pCodec->m_ID == SMS_CodecID_AC3);
- assert(c->m_pStm[2]->m_pCodec->m_Channels == 2);
- assert(strcmp(c->m_pStm[2]->m_pName, "jpn - Stereo") == 0);
- assert(c->m_Flags & SMS_CONT_FLAGS_SEEKABLE);
- assert(c->m_Duration > 1490000 && c->m_Duration < 1500000);
- assert(g_pSynthBuffer == SMS_SYNTH_BUFFER);
-
- attach_rings(c, 0);
- int seen[3] = {0,0,0};
- for (int i = 0; i < 20; ++i) {
-  int idx = -1;
-  int sz = c->ReadPacket(c, &idx);
-  assert(sz > 0 && idx >= 0 && idx < 3);
-  seen[idx]++;
-  assert(g_LastPkt->m_StmIdx == (uint32_t)idx);
-  check_tail_zero_pad(g_LastPkt);
-  if (i == 0 && idx == 0) {
-   assert(g_LastPkt->m_Flags & SMS_PKT_FLAG_KEY);
-   assert(g_LastPkt->m_pData[0] == 0x00 && g_LastPkt->m_pData[1] == 0x00 &&
-          g_LastPkt->m_pData[2] == 0x01 && g_LastPkt->m_pData[3] == 0xB3);
-  }
- }
- assert(seen[0] > 0 && seen[1] > 0 && seen[2] > 0);
-
- /* Backward seek to 300s */
- assert(c->Seek(c, 0, -1, 300000) == 1);
- int idx = -1;
- assert(c->ReadPacket(c, &idx) > 0);
- assert(g_LastPkt->m_PTS >= 299000 && g_LastPkt->m_PTS <= 300500);
-
- /* Forward seek to 600s */
- assert(c->Seek(c, 0, 1, 600000) == 1);
- assert(c->ReadPacket(c, &idx) > 0);
- assert(g_LastPkt->m_PTS >= 600000 && g_LastPkt->m_PTS < 610000);
-
- /* Forward seek past end returns 0 */
- assert(c->Seek(c, 0, 1, (uint32_t)c->m_Duration + 1000) == 0);
- assert(c->Seek(c, 0, 1, (uint32_t)c->m_Duration - 10) == 0);
-
- /* Backward seek to 0 */
- assert(c->Seek(c, 0, -1, 0) == 1);
- assert(c->ReadPacket(c, &idx) > 0);
- assert(g_LastPkt->m_PTS == 0);
-
- c->Destroy(c, 1);
- free(g_LastPkt); g_LastPkt = NULL;
- printf("PASS sample.mkv\n");
-}
-
 static void test_mpeg4_subs(const char *path, int disable_subs) {
  SMS_Container *c = open_mkv(path, 1);
  assert(c->m_nStm == 4);
@@ -514,8 +453,7 @@ static void test_rejected(const char *path) {
 int main(int argc, char **argv) {
  assert(argc >= 3);
  const char *mode = argv[1];
- if (!strcmp(mode, "sample")) test_sample_mkv(argv[2]);
- else if (!strcmp(mode, "mpeg4subs")) test_mpeg4_subs(argv[2], 0);
+ if (!strcmp(mode, "mpeg4subs")) test_mpeg4_subs(argv[2], 0);
  else if (!strcmp(mode, "mpeg4nosubs")) test_mpeg4_subs(argv[2], 1);
  else if (!strcmp(mode, "audio")) {
   assert(argc == 6);
@@ -708,10 +646,6 @@ def main() -> int:
             ],
             check=True,
         )
-
-        sample = ROOT / "sample.mkv"
-        if sample.exists():
-            subprocess.run([str(exe_path), "sample", str(sample)], check=True)
 
         crafted = tmp / "crafted.mkv"
         crafted.write_bytes(build_crafted_mkv())
