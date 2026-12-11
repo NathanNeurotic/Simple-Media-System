@@ -13,14 +13,16 @@ SMS recognises a video by its container and codec, not merely its extension. The
 | Container | Supported video codec | Extensions |
 | --- | --- | --- |
 | **AVI** | MPEG-4 Part 2 / ASP (DivX, Xvid and Microsoft MPEG-4 v3 tags) | `.avi` `.divx` `.xvid` |
+| **Matroska (MKV)** | MPEG-4 Part 2 / ASP (DivX, Xvid, `mp4v`, Microsoft MPEG-4 v3) and MPEG-1 / MPEG-2 | `.mkv` |
 | **MP4 / ISO-BMFF** | MPEG-4 Part 2 (`mp4v`) | `.mp4` |
 | **MPEG program stream** | MPEG-1 / MPEG-2 | `.mpg` `.mpeg` |
+| **OGM (Ogg Media)** | MPEG-4 Part 2 / ASP (DivX, Xvid, `mp4v` and Microsoft MPEG-4 v3 tags) | `.ogm` |
 
 Modern video codecs are not supported
 
- **H.264/AVC, H.265/HEVC, VP9 and AV1 are not decoded.** An MP4 carrying one of those video codecs may still play its AAC soundtrack, which looks like successful audio-only playback, but that does not mean the video codec is supported. WMV video is also not registered; `.wma` is a standalone Windows Media *audio* route.
+ **H.264/AVC, H.265/HEVC, VP9 and AV1 are not decoded.** An MP4 or MKV carrying one of those video codecs may still play its supported audio track, which looks like successful audio-only playback, but that does not mean the video codec is supported. Native Ogg Theora video is also not supported in OGM/OGG, and WMV video is not registered; `.wma` is a standalone Windows Media *audio* route.
 
-Audio inside a video (the soundtrack) is decoded by the same engine that plays standalone music files, so a movie can carry an MP3, AAC, AC3, or other supported audio track. For the full audio picture — including playlists and standalone music — see [Audio & Playlists](https://nathanneurotic.github.io/Simple-Media-System/audio.html).
+Audio inside a video (the soundtrack) is decoded by the same engine that plays standalone music files, so a movie can carry an MP3, AAC, AC3, Vorbis, FLAC, DTS, or other supported audio track. MKV (`S_TEXT/UTF8`, `S_TEXT/ASCII`) and OGM (`text`) also support embedded text subtitles alongside external subtitle files. For the full audio picture — including playlists and standalone music — see [Audio & Playlists](https://nathanneurotic.github.io/Simple-Media-System/audio.html).
 
 ## Exact implementation limits
 
@@ -31,7 +33,7 @@ These source constraints and portable targets do not establish playback speed:
 | Frame dimensions | **Width ≤ 1024 and height ≤ 1024** | SMS rejects the file if either dimension is greater than 1024. |
 | MPEG-1/2 frame rate | 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps | The MPEG sequence-header rate table, including MPEG-2 extensions. |
 | Compressed video packet/sample | **2,097,088 bytes** | The 2 MiB packet ring minus its mandatory 64-byte allocation overhead. |
-| Streams/tracks | **Eight table slots; MP4/MPEG-PS retain at most seven usable streams** | The container-wide stream table includes video, audio and subtitle tracks. |
+| Streams/tracks | **Eight table slots; MP4/MPEG-PS/MKV/OGM retain at most seven usable streams** | The container-wide stream table includes video, audio and subtitle tracks. |
 | Portable file-size target | **below 2 GiB** (at most 2,147,483,647 bytes) | Common fio/fileXio paths take signed 32-bit seek offsets. Driver-specific sequential behavior does not establish portable playback above this boundary. |
 
 1024×1024 is an acceptance ceiling, not a speed guarantee
