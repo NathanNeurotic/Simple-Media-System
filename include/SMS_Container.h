@@ -47,7 +47,8 @@ struct SMS_ListNode;
  * MUST match the index of SMS_GetContainerMOV in s_CCreator[] ( SMS_Container.c ). */
 #define SMS_CONTAINER_MOV    11
 
-#define SMS_CONT_FLAGS_SEEKABLE 0x00000001
+#define SMS_CONT_FLAGS_SEEKABLE  0x00000001
+#define SMS_CONT_FLAGS_RESUMABLE 0x00000002
 
 #define SMS_STRM_FLAGS_AUDIO 0x00000001
 #define SMS_STRM_FLAGS_VIDEO 0x00000002

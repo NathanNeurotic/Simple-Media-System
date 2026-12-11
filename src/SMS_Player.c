@@ -991,13 +991,14 @@ static int _sms_play ( void* apPlayer ) {
  ee_sema_t     lSemaParam;
  int           lSema;
  int           lPktIdx;
- SMS_Stream**  lpStms     = s_Player.m_pCont -> m_pStm;
- int           lfNoVideo  = s_Player.m_VideoIdx < 0;
- uint32_t      lnDec      = 1L;
- uint64_t      lNextTime  = 0;
- uint64_t      lPOffTime  = g_Timer + g_Config.m_PowerOff;
- int           lfVolume   = !( s_Player.m_Flags & SMS_FLAGS_SPDIF );
- int           lfSeekable = s_Player.m_pCont -> m_Flags & SMS_CONT_FLAGS_SEEKABLE;
+ SMS_Stream**  lpStms      = s_Player.m_pCont -> m_pStm;
+ int           lfNoVideo   = s_Player.m_VideoIdx < 0;
+ uint32_t      lnDec       = 1L;
+ uint64_t      lNextTime   = 0;
+ uint64_t      lPOffTime   = g_Timer + g_Config.m_PowerOff;
+ int           lfVolume    = !( s_Player.m_Flags & SMS_FLAGS_SPDIF );
+ int           lfSeekable  = s_Player.m_pCont -> m_Flags & SMS_CONT_FLAGS_SEEKABLE;
+ int           lfResumable = s_Player.m_pCont -> m_Flags & (SMS_CONT_FLAGS_SEEKABLE | SMS_CONT_FLAGS_RESUMABLE);
 
  lSemaParam.init_count = 0;
  lSema = CreateSema ( &lSemaParam );
@@ -1090,7 +1091,7 @@ static int _sms_play ( void* apPlayer ) {
 
   sprintf ( lBuff, STR_BUFFERING_FILE.m_pStr, s_Player.m_pCont -> m_pName  );
 
-  if ( !lfNoVideo && lfSeekable ) {
+  if ( !lfNoVideo && lfResumable ) {
 
    s64  lPTS = SMS_HistoryLook ( s_Player.m_pCont -> m_pFileCtx -> m_pPath, NULL );
 
@@ -1567,8 +1568,8 @@ static int _is_watched ( void ) {
 
 static void _Destroy ( void* apPlayer ) {
 
- int  lfSeekable = s_Player.m_pCont -> m_Flags & SMS_CONT_FLAGS_SEEKABLE;
- int  lfWatched  = _is_watched ();
+ int  lfResumable = s_Player.m_pCont -> m_Flags & (SMS_CONT_FLAGS_SEEKABLE | SMS_CONT_FLAGS_RESUMABLE);
+ int  lfWatched   = _is_watched ();
  char lPath[ 512 ];
 
  strcpy ( lPath, s_Player.m_pCont -> m_pFileCtx -> m_pPath );
@@ -1625,7 +1626,7 @@ static void _Destroy ( void* apPlayer ) {
 
  if (  s_Player.m_AudioIdx >= 0 &&
        s_Player.m_VideoIdx >= 0 &&
-       lfSeekable
+       lfResumable
  ) {
 
   if ( s_Player.m_Flags & SMS_FLAGS_USER_STOP ) {

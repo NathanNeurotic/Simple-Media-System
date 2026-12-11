@@ -1101,7 +1101,7 @@ int SMS_GetContainerOGG ( SMS_Container* apCont ) {
 
  if ( lDuration > 0 ) {
   apCont -> m_Duration = lDuration;
-  apCont -> m_Flags   |= SMS_CONT_FLAGS_SEEKABLE;
+  apCont -> m_Flags   |= SMS_CONT_FLAGS_RESUMABLE;
   apCont -> Seek       = _Seek;
  } else {
   apCont -> m_Duration = 0x7FFFFFFFFFFFFFFFLL;
