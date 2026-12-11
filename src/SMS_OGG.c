@@ -2762,12 +2762,21 @@ s64  ogg_page_granulepos ( ogg_page* apPage ) {
  return granulepos;
 }  /* end ogg_page_granulepos */
 
-static int ogg_page_pageno ( ogg_page* apPage ) {
+int ogg_page_pageno ( ogg_page* apPage ) {
  return ( apPage -> header[ 18 ] <<  0 ) |
         ( apPage -> header[ 19 ] <<  8 ) |
         ( apPage -> header[ 20 ] << 16 ) |
         ( apPage -> header[ 21 ] << 24 );
 }  /* end ogg_page_pageno */
+
+int ogg_page_packets ( ogg_page* apPage ) {
+ int i;
+ int lN = apPage -> header[ 26 ];
+ int lCount = 0;
+ for ( i = 0; i < lN; ++i )
+  if ( apPage -> header[ 27 + i ] < 255 ) ++lCount;
+ return lCount;
+}  /* end ogg_page_packets */
 
 int ogg_stream_pagein ( ogg_stream_state* apSS, ogg_page* apPage ) {
 

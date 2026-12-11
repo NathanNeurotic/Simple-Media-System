@@ -48,6 +48,7 @@ typedef struct _OGMStream {
  int              m_GotData;
  int              m_DefaultLen;
  int64_t          m_CurGranule;
+ int64_t          m_LastPageGran;
 
 } _OGMStream;
 
@@ -268,7 +269,7 @@ static void _Destroy ( SMS_Container* apCont, int afAll ) {
 
 }  /* end _Destroy */
 
-static void _reset_streams ( SMS_Container* apCont ) {
+static void _reset_streams ( SMS_Container* apCont, int64_t aGranule ) {
 
  uint32_t i;
 
@@ -278,12 +279,24 @@ static void _reset_streams ( SMS_Container* apCont ) {
   _OGMStream* lpMyStm = MYSTRM( lpStm );
 
   ogg_stream_reset ( &lpMyStm -> m_StrmState );
-  lpMyStm -> m_CurGranule = 0;
-  lpStm   -> m_CurDTS     = 0;
+  lpMyStm -> m_CurGranule   = aGranule;
+  lpMyStm -> m_LastPageGran = aGranule;
+  lpStm   -> m_CurDTS       = 0;
 
  }  /* end for */
 
 }  /* end _reset_streams */
+
+static int _stream_rem_packets ( ogg_stream_state* apSS ) {
+
+ int i, lCount = 0;
+
+ for ( i = apSS -> lacing_returned; i < apSS -> lacing_packet; ++i )
+  if (  ( apSS -> lacing_vals[ i ] & 0xFF ) < 255  ) ++lCount;
+
+ return lCount;
+
+}  /* end _stream_rem_packets */
 
 static int _ReadPacket ( SMS_Container* apCont, int* apIdx ) {
 
@@ -429,7 +442,8 @@ static int _ReadPacket ( SMS_Container* apCont, int* apIdx ) {
 
     if ( lpStm && lpStm -> m_pPktBuf ) {
      ogg_stream_pagein ( &MYSTRM( lpStm ) -> m_StrmState, &lPage );
-     lpMyCont -> m_CurStm = lIdx;
+     MYSTRM( lpStm ) -> m_LastPageGran = ogg_page_granulepos ( &lPage );
+     lpMyCont -> m_CurStm              = lIdx;
     }  /* end if */
    }
 
@@ -440,6 +454,175 @@ static int _ReadPacket ( SMS_Container* apCont, int* apIdx ) {
  return -1;
 
 }  /* end _ReadPacket */
+
+static int _Seek ( SMS_Container* apCont, int anIdx, int aDir, uint32_t aPos ) {
+
+ _OGMContainer* lpMyCont;
+ FileContext*   lpFileCtx;
+ SMS_Stream*    lpVideoStm;
+ _OGMStream*    lpVideoMyStm;
+ int64_t        lTarget, lTargetMS;
+ uint32_t       lLow, lHigh, lTryPos;
+ int            lIter, lBackRetry;
+ ogg_page       lPage;
+
+ if (  !apCont || anIdx < 0 || anIdx >= ( int )apCont -> m_nStm || !apCont -> m_pCtx  ) return 0;
+
+ lpMyCont     = MYCONT( apCont );
+ lpFileCtx    = apCont -> m_pFileCtx;
+ lpVideoStm   = apCont -> m_pStm[ anIdx ];
+ lpVideoMyStm = MYSTRM( lpVideoStm );
+
+ if ( lpVideoMyStm -> m_Type != OGM_STRM_VIDEO ) return 0;
+
+ aDir      = aDir > 0 ? 1 : -1;
+ lTarget   = ( int64_t )aPos;
+ lTargetMS = SMS_Rescale ( lTarget, SMS_TIME_BASE * ( int64_t )lpVideoStm -> m_TimeBase.m_Num, lpVideoStm -> m_TimeBase.m_Den );
+
+ if ( lTarget <= 0 ) {
+  lpFileCtx -> Seek ( lpFileCtx, 0 );
+  ogg_sync_reset ( &lpMyCont -> m_SyncState );
+  _reset_streams ( apCont, 0 );
+  lpMyCont -> m_CurStm = anIdx;
+  return 1;
+ }  /* end if */
+
+ if ( lTargetMS >= apCont -> m_Duration ) {
+  if ( aDir > 0 ) return 0;
+  lTarget = SMS_Rescale (
+   apCont -> m_Duration > 3000 ? apCont -> m_Duration - 3000 : 0,
+   lpVideoStm -> m_TimeBase.m_Den,
+   SMS_TIME_BASE * ( int64_t )lpVideoStm -> m_TimeBase.m_Num
+  );
+ }  /* end if */
+
+ lLow  = 0;
+ lHigh = lpFileCtx -> m_Size;
+
+ for ( lIter = 0; lIter < 12 && lHigh - lLow > 65536; ++lIter ) {
+
+  uint32_t lMid     = lLow + (  ( lHigh - lLow ) >> 1  );
+  int64_t  lGran    = -1;
+  uint32_t lPagePos = lMid;
+
+  lpFileCtx -> Seek ( lpFileCtx, lMid );
+  ogg_sync_reset ( &lpMyCont -> m_SyncState );
+
+  while (  _ogg_next_page ( lpFileCtx, &lpMyCont -> m_SyncState, &lPage, 262144 )  ) {
+
+   if (  ogg_page_serialno ( &lPage ) == lpVideoMyStm -> m_SerialNo  ) {
+
+    s64 lG = ogg_page_granulepos ( &lPage );
+
+    if ( lG >= 0 ) {
+     uint32_t lTail = ( uint32_t )( lpMyCont -> m_SyncState.fill - lpMyCont -> m_SyncState.returned ) +
+                      ( uint32_t )lPage.header_len + ( uint32_t )lPage.body_len;
+     lGran    = lG;
+     lPagePos = lpFileCtx -> m_CurPos >= lTail ? lpFileCtx -> m_CurPos - lTail : lMid;
+     break;
+    }  /* end if */
+
+   }  /* end if */
+
+  }  /* end while */
+
+  if ( lGran < 0 ) {
+   lHigh = lMid;
+  } else if ( lGran < lTarget ) {
+   if ( lPagePos <= lLow ) break;
+   lLow = lPagePos;
+  } else {
+   lHigh = lMid;
+  }  /* end else */
+
+ }  /* end for */
+
+ lTryPos = lLow;
+
+ for ( lBackRetry = 0; lBackRetry < 6; ++lBackRetry ) {
+
+  int64_t lFirstKFGran = -1;
+
+  lpFileCtx -> Seek ( lpFileCtx, lTryPos );
+  ogg_sync_reset ( &lpMyCont -> m_SyncState );
+  _reset_streams ( apCont, -1 );
+
+  while (  _ogg_next_page ( lpFileCtx, &lpMyCont -> m_SyncState, &lPage, 0 )  ) {
+
+   if (  ogg_page_serialno ( &lPage ) == lpVideoMyStm -> m_SerialNo  ) {
+
+    s64        lPageGran = ogg_page_granulepos ( &lPage );
+    ogg_packet lPkt;
+    int        lRes;
+
+    ogg_stream_pagein ( &lpVideoMyStm -> m_StrmState, &lPage );
+    if ( lPageGran >= 0 ) lpVideoMyStm -> m_LastPageGran = lPageGran;
+
+    while (   (  lRes = _ogg_packetout ( &lpVideoMyStm -> m_StrmState, &lPkt, 0 )  ) != 0   ) {
+
+     int     lnRem;
+     int64_t lEstGran;
+
+     if ( lRes < 0 ) {
+      ogg_stream_packetout ( &lpVideoMyStm -> m_StrmState, &lPkt );
+      continue;
+     }  /* end if */
+
+     if ( lPkt.bytes <= 0 || ( lPkt.packet[ 0 ] & 1 ) != 0 ) {
+      ogg_stream_packetout ( &lpVideoMyStm -> m_StrmState, &lPkt );
+      continue;
+     }  /* end if */
+
+     lnRem    = _stream_rem_packets ( &lpVideoMyStm -> m_StrmState );
+     lEstGran = lPageGran >= 0 ? ( lPageGran - lnRem ) : 0;
+     if ( lEstGran < 0 ) lEstGran = 0;
+
+     if ( lPkt.packet[ 0 ] & OGM_PACKET_IS_SYNCPOINT ) {
+
+      if ( lFirstKFGran < 0 ) lFirstKFGran = lEstGran;
+
+      if ( aDir > 0 ) {
+
+       if ( lEstGran >= lTarget ) {
+        lpVideoMyStm -> m_CurGranule = lEstGran;
+        lpVideoStm   -> m_CurDTS     = lEstGran;
+        lpMyCont     -> m_CurStm     = anIdx;
+        return 1;
+       }  /* end if */
+
+      } else {
+
+       if ( lEstGran <= lTarget || lTryPos == 0 ) {
+        lpVideoMyStm -> m_CurGranule = lEstGran;
+        lpVideoStm   -> m_CurDTS     = lEstGran;
+        lpMyCont     -> m_CurStm     = anIdx;
+        return 1;
+       }  /* end if */
+
+       /* Landed past lTarget while rewinding: step back and retry. */
+       goto step_back;
+
+      }  /* end else */
+
+     }  /* end if */
+
+     ogg_stream_packetout ( &lpVideoMyStm -> m_StrmState, &lPkt );
+
+    }  /* end while */
+
+   }  /* end if */
+
+  }  /* end while */
+
+  if ( aDir > 0 || lTryPos == 0 ) break;
+step_back:
+  lTryPos = lTryPos > ( 512 * 1024 ) ? lTryPos - ( 512 * 1024 ) : 0;
+
+ }  /* end for */
+
+ return 0;
+
+}  /* end _Seek */
 
 static int _probe_ogm_bos ( SMS_Container* apCont, ogg_page* apPage, int* apTotalStreams ) {
 
@@ -909,13 +1092,20 @@ int SMS_GetContainerOGG ( SMS_Container* apCont ) {
 
  lpFileCtx -> Seek ( lpFileCtx, 0 );
  ogg_sync_reset ( &lpMyCont -> m_SyncState );
- _reset_streams ( apCont );
+ _reset_streams ( apCont, 0 );
 
  apCont -> m_pName     = g_pOGMStr;
  apCont -> ReadPacket  = _ReadPacket;
  apCont -> Destroy     = _Destroy;
  apCont -> m_StartTime = 0;
- apCont -> m_Duration  = lDuration > 0 ? lDuration : 0x7FFFFFFFFFFFFFFFLL;
+
+ if ( lDuration > 0 ) {
+  apCont -> m_Duration = lDuration;
+  apCont -> m_Flags   |= SMS_CONT_FLAGS_SEEKABLE;
+  apCont -> Seek       = _Seek;
+ } else {
+  apCont -> m_Duration = 0x7FFFFFFFFFFFFFFFLL;
+ }  /* end else */
 
  return retVal;
 
