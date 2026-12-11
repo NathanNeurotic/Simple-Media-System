@@ -1006,46 +1006,64 @@ static int _Seek ( SMS_Container* apCont, int anIdx, int aDir, uint32_t aPos ) {
 
  ( void )anIdx;
 
- if ( aDir > 0 ) {
+ if ( aDir > 0 &&
+      apCont -> m_Duration > 0 &&
+      apCont -> m_Duration != 0x7FFFFFFFFFFFFFFFLL &&
+      ( int64_t )aPos >= apCont -> m_Duration
+ ) return 0;
 
-  Cue*     lpCues    = NULL;
-  unsigned lnCues    = 0;
-  ulonglong lBest    = ( ulonglong )-1;
-  ulonglong lBestAny = ( ulonglong )-1;
+ if ( aDir <= 0 && aPos == 0 ) {
 
-  if ( apCont -> m_Duration > 0 &&
-       apCont -> m_Duration != 0x7FFFFFFFFFFFFFFFLL &&
-       ( int64_t )aPos >= apCont -> m_Duration
-  ) return 0;
-
-  mkv_GetCues ( lpMF, &lpCues, &lnCues );
-
-  if ( lnCues == 0 ) {
-   mkv_Seek ( lpMF, lTargetNs, MKVF_SEEK_TO_PREV_KEYFRAME );
-   mkv_GetCues ( lpMF, &lpCues, &lnCues );
-  }  /* end if */
-
-  for ( i = 0; i < lnCues; ++i ) {
-   if ( lpCues[ i ].Time >= lTargetNs ) {
-    if ( lpCues[ i ].Track == lpMyCont -> m_VideoTrackNum && lpCues[ i ].Time < lBest )
-     lBest = lpCues[ i ].Time;
-    if ( ( lpCues[ i ].Track == 0 || lpCues[ i ].Track == lpMyCont -> m_VideoTrackNum ) &&
-         lpCues[ i ].Time < lBestAny
-    ) lBestAny = lpCues[ i ].Time;
-   }  /* end if */
-  }  /* end for */
-
-  if ( lBest == ( ulonglong )-1 ) lBest = lBestAny;
-  if ( lBest == ( ulonglong )-1 ) return 0;
-
-  mkv_Seek ( lpMF, lBest, MKVF_SEEK_TO_PREV_KEYFRAME );
+  mkv_Seek ( lpMF, 0, 0 );
 
  } else {
 
-  if ( aPos == 0 )
-   mkv_Seek ( lpMF, 0, 0 );
-  else
-   mkv_Seek ( lpMF, lTargetNs, MKVF_SEEK_TO_PREV_KEYFRAME );
+  Cue*      lpCues  = NULL;
+  unsigned  lnCues  = 0;
+  ulonglong lSeekNs = lTargetNs;
+
+  mkv_GetCues ( lpMF, &lpCues, &lnCues );
+
+  if ( lnCues > 0 ) {
+   ulonglong lKey = ( aDir > 0 ) ? lTargetNs : ( lTargetNs + 1ULL );
+   unsigned  lLo  = 0;
+   unsigned  lHi  = lnCues;
+   unsigned  lIdx;
+
+   while ( lLo < lHi ) {
+    unsigned lMid = lLo + ( ( lHi - lLo ) >> 1 );
+    if ( lpCues[ lMid ].Time < lKey )
+     lLo = lMid + 1;
+    else
+     lHi = lMid;
+   }  /* end while */
+
+   if ( aDir > 0 ) {
+    if ( lLo >= lnCues ) return 0;
+    lSeekNs = lpCues[ lLo ].Time;
+    for ( lIdx = lLo; lIdx < lnCues; ++lIdx ) {
+     if ( lpCues[ lIdx ].Track == lpMyCont -> m_VideoTrackNum || lpCues[ lIdx ].Track == 0 ) {
+      lSeekNs = lpCues[ lIdx ].Time;
+      break;
+     }  /* end if */
+    }  /* end for */
+   } else if ( lLo == 0 ) {
+    lSeekNs = 0;
+   } else {
+    lIdx    = lLo - 1;
+    lSeekNs = lpCues[ lIdx ].Time;
+    while ( 1 ) {
+     if ( lpCues[ lIdx ].Track == lpMyCont -> m_VideoTrackNum || lpCues[ lIdx ].Track == 0 ) {
+      lSeekNs = lpCues[ lIdx ].Time;
+      break;
+     }  /* end if */
+     if ( lIdx == 0 ) break;
+     --lIdx;
+    }  /* end while */
+   }  /* end else */
+  }  /* end if */
+
+  mkv_Seek ( lpMF, lSeekNs, 0 );
 
  }  /* end else */
 
