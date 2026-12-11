@@ -20,15 +20,25 @@
  * "Episode01.avi" on one partition from the same relative path on another. Paths under g_pPFS
  * are therefore keyed as "<partition>|<path>" ( g_Config.m_Partition, set by _action_partition
  * when the partition is mounted ). The player records and the browser looks up through the same
- * _key, so both sides always agree. */
+ * _key, so both sides always agree.
+ *
+ * SMB: same problem, every share is opened on the same g_pSMBS prefix. _smb_logon hands the
+ * server it actually logged on to ( SMS_WatchedServer ), _action_share the share it opened
+ * ( SMS_WatchedShare ), and paths under g_pSMBS are keyed as "//<IP>:<port>/<share>|<path>".
+ * g_Config.m_SMBIP is NOT used: when it is empty or names no configured server, _lookup_login_info
+ * falls back to the first server and m_SMBIP stays as it was. Both names live here, in a -G0
+ * object, behind functions: an extern array would be addressed through the full small-data
+ * window by the -G8192 callers. */
 #include "SMS.h"
 #include "SMS_Watched.h"
 #include "SMS_List.h"
 #include "SMS_MC.h"
 #include "SMS_Config.h"
 #include "SMS_Locale.h"
+#include "SMS_FileDir.h"
 
 #include <fileio.h>
+#include <stdio.h>
 #include <string.h>
 
 #define WTC_SIZE 256
@@ -119,20 +129,63 @@ void SMS_WatchedLoad ( void ) {
 
 }  /* end SMS_WatchedLoad */
 
+static char s_Share [ 256 ];
+static char s_Server[  24 ];   /* "255.255.255.255:65535" */
+
+void SMS_WatchedServer ( const char* apIP, int aPort ) {
+
+ if ( !apIP || !apIP[ 0 ] ) {
+  s_Server[ 0 ] = '\0';
+  return;
+ }  /* end if */
+
+ snprintf ( s_Server, sizeof ( s_Server ), "%.15s:%d", apIP, aPort );
+
+}  /* end SMS_WatchedServer */
+
+void SMS_WatchedShare ( const char* apShare ) {
+
+ if ( !apShare ) apShare = "";
+
+ strncpy ( s_Share, apShare, sizeof ( s_Share ) - 1 );
+ s_Share[ sizeof ( s_Share ) - 1 ] = '\0';
+
+}  /* end SMS_WatchedShare */
+
 static const char* _key ( const char* apPath ) {
 
- static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + 2 ];
+ static char s_Key[ 1024 + sizeof ( g_Config.m_Partition ) + sizeof ( s_Server ) + sizeof ( s_Share ) + 4 ];
 
- unsigned int lPFS = strlen ( g_pPFS );
+ if ( !apPath ) return apPath;
 
- if (  !apPath || !g_Config.m_Partition[ 0 ] || strncmp ( apPath, g_pPFS, lPFS )  ) return apPath;
- if (  strlen ( g_Config.m_Partition ) + strlen ( apPath ) + 2 > sizeof ( s_Key )  ) return apPath;
+ if (  g_Config.m_Partition[ 0 ] && !strncmp (  apPath, g_pPFS, strlen ( g_pPFS )  )  ) {
 
- strcpy ( s_Key, g_Config.m_Partition );
- strcat ( s_Key, "|"                  );
- strcat ( s_Key, apPath               );
+  if (  strlen ( g_Config.m_Partition ) + strlen ( apPath ) + 2 > sizeof ( s_Key )  ) return apPath;
 
- return s_Key;
+  strcpy ( s_Key, g_Config.m_Partition );
+  strcat ( s_Key, "|"                  );
+  strcat ( s_Key, apPath               );
+
+  return s_Key;
+
+ }  /* end if */
+
+ if (  s_Server[ 0 ] && s_Share[ 0 ] && !strncmp (  apPath, g_pSMBS, strlen ( g_pSMBS )  )  ) {
+
+  if (  strlen ( s_Server ) + strlen ( s_Share ) + strlen ( apPath ) + 5 > sizeof ( s_Key )  ) return apPath;
+
+  strcpy ( s_Key, "//"              );
+  strcat ( s_Key, s_Server          );
+  strcat ( s_Key, "/"               );
+  strcat ( s_Key, s_Share           );
+  strcat ( s_Key, "|"               );
+  strcat ( s_Key, apPath            );
+
+  return s_Key;
+
+ }  /* end if */
+
+ return apPath;
 
 }  /* end _key */
 

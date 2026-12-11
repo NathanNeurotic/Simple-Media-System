@@ -65,6 +65,7 @@ static unsigned char g_SMSounds[2048];
 static char expected_path[256];
 static char g_EmptyStr[]="",g_DotStr[]=".";
 static int g_CMedia,g_PD,g_SMBU;
+static void SMS_WatchedShare(const char *p) { (void)p; }
 static struct { int m_PlayerVolume;char m_Partition[64]; } g_Config;
 static unsigned drains,generic_cleanups,unloads,redraws;
 static unsigned directory_reads,progress;

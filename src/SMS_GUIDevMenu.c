@@ -10,6 +10,7 @@
 */
 #include "SMS.h"
 #include "SMS_GUI.h"
+#include "SMS_Watched.h"
 #include "SMS_GS.h"
 #include "SMS_Config.h"
 #include "SMS_Locale.h"
@@ -564,6 +565,7 @@ int _smb_logon ( void ) {
  if ( !lpInfo ) {
   g_SMBUnit  = -1;
   g_SMBError = SMB_DEVCTL_LOGON_ERR_CONN;
+  SMS_WatchedServer ( NULL, 0 );
   return -1;
  }  /* end if */
 
@@ -613,10 +615,12 @@ int _smb_logon ( void ) {
   g_SMBError       = 0;
   g_SMBServerError = 0;
   g_IOPFlags      |= SMS_IOPF_SMBLOGIN;
+  SMS_WatchedServer ( lLogOn.serverIP, lLogOn.serverPort );   /* the server really logged on to */
  } else {
   g_SMBUnit        = -1;
   g_SMBError       = lRes;
   g_SMBServerError = 0;
+  SMS_WatchedServer ( NULL, 0 );
  }  /* end else */
 
  return lRes;
