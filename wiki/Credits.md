@@ -113,7 +113,7 @@ The community-maintained SMS project lives with the [ps2homebrew](https://github
 - **[tktagmedia](https://github.com/tktagmedia)** — the reported high-resolution MPEG-2/MX4SIO conversion profile, retained with its settings and limits.
 - Issue reporters supplied videos, logs, hardware comparisons and reproductions that remain essential to acceptance.
 
-The documentation theme shares the black/cyan PS2 design of the [Launchstation](https://nathanneurotic.github.io/Launchstation/), [POPSLoader](https://nathanneurotic.github.io/POPSLoader/) and [RiptOPL](https://nathanneurotic.github.io/RiptOPL/) sites. Existing SMS artwork is reused; the original manual/XML, screenshots, historical downloads and original README/changelog sections are preserved.
+The documentation theme shares the black/cyan PS2 design of the [POPSLoader](https://nathanneurotic.github.io/POPSLoader/) and [RiptOPL](https://nathanneurotic.github.io/RiptOPL/) sites. Existing SMS artwork is reused; the original manual/XML, screenshots, historical downloads and original README/changelog sections are preserved.
 
 ## Source and evidence map
 

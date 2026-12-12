@@ -1,7 +1,7 @@
 Simple-Media-System-kit.zip - the full install kit
 ==================================================
 
-The same layout as the Launchstation and RiptOPL kits: copy everything to the
+The same layout as the RiptOPL kit: copy everything to the
 root of a USB drive, MX4SIO, MMCE or exFAT HDD and SMS shows up in app lists
 that read APPS/ (OPL, OSDMenu and others). The separate APP_SMS3.zip and
 APP_SMS3.psu downloads hold the same app folder.
@@ -11,7 +11,7 @@ APP_SMS3.psu downloads hold the same app folder.
                       icon.sys and three icons made by Berion.
   APP_SMS3.psu        The same six files as a memory-card save. Install it with
                       "Extract PSU" (PSU paste) in a memory-card folder from
-                      wLaunchELF or Launchstation; it becomes mc?:/APP_SMS3/.
+                      wLaunchELF; it becomes mc?:/APP_SMS3/.
   LANGUAGES/          Translations for this exact build. Copy your language's
                       SMS.lng_XX next to SMS3.ELF and rename it SMS.lng (or put
                       it on the memory card as mc0:/SMS/SMS.lng). Packs from
