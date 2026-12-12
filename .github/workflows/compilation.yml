@@ -267,7 +267,7 @@ jobs:
           or HDD.
         - APP_SMS3.zip -- just the APP_SMS3 folder (SMS3.ELF, title.cfg and icons).
         - APP_SMS3.psu -- the same folder as a memory-card save, for "Extract PSU" in
-          wLaunchELF or Launchstation.
+          wLaunchELF.
 
         LANGUAGES
 

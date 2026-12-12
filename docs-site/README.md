@@ -78,8 +78,8 @@ the current site; retain historical context when linking old encoding advice.
 
 ## Theme provenance
 
-The base CSS comes from NathanNeurotic/Launchstation's shared PS2 documentation
-theme, also used by the RiptOPL/POPSLoader family. `sms.css` supplies SMS layout,
+The base CSS is the shared PS2 documentation theme of the RiptOPL/POPSLoader
+family. `sms.css` supplies SMS layout,
 contrast, responsive and reduced-motion adjustments. The jellyfish wallpaper and
 SMS icon are existing project artwork. Cursor-orb code is local and optional;
 storage is limited to its on/off preference, with no telemetry.
