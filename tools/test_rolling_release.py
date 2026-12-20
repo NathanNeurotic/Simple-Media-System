@@ -13,9 +13,19 @@ SHA = "a" * 40
 OLD = "b" * 40
 WORKFLOW = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".github/workflows/compilation.yml"
 workflow = WORKFLOW.read_text(encoding="utf-8")
-step = workflow.split("    - name: Update rolling pre-release\n", 1)[1]
-step = step.split("    # --- Stable release:", 1)[0].split("      run: |\n", 1)[1]
-script = "\n".join(line[8:] if line.startswith("        ") else line for line in step.splitlines())
+rolling = workflow.split("    - name: Update rolling pre-release\n", 1)[1].split("    # --- Stable release:", 1)[0]
+update, publish = rolling.split("    - name: Publish rolling pre-release\n", 1)
+update = update.split("\n    # The release is hidden", 1)[0]
+# A cancelled or failed update must still bring the release back.
+assert "if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master'" in publish
+
+
+def shell(step):
+    body = step.split("      run: |\n", 1)[1]
+    return "\n".join(line[8:] if line.startswith("        ") else line for line in body.splitlines())
+
+
+script, publish_script = shell(update), shell(publish)
 ASSETS = ("Simple-Media-System.elf", "Simple-Media-System-packed.elf",
           "Simple-Media-System-DIAG.elf", "Simple-Media-System.zip",
           "Simple-Media-System-languages.zip", "Simple-Media-System-kit.zip",
@@ -53,7 +63,8 @@ if a[0] == "api":
 elif a[:3] == ["release", "view", "rolling"]:
     code = 0 if s["exists"] else 1
     if "isDraft" in a:
-        output = json.dumps(s["draft"])
+        code = 1 if s.get("view_error") else 0
+        output = "" if code else json.dumps(s["draft"])
 elif a[:3] == ["release", "create", "rolling"]:
     s["exists"] = True
     s["tag"] = os.environ["GITHUB_SHA"]
@@ -62,12 +73,12 @@ elif a[:3] == ["release", "edit", "rolling"]:
     if "--draft=true" in a:
         code = 1 if s.get("draft_error") else 0
         # A failed call may still have reached GitHub.
-        s["draft"] = True
+        s["draft"] = s.get("draft_error") != "unchanged"
     elif "--draft=false" in a:
         assert a[-1] == "--prerelease", a
         s["publish_attempts"] += 1
         code = 1 if s["publish_attempts"] <= s.get("publish_failures", 0) else 0
-        if not code and s["draft"]:
+        if not code and s["draft"] and not s.get("stays_draft"):
             s["draft"] = False
             s["dated"] = True
 elif a[:3] == ["release", "upload", "rolling"]:
@@ -103,8 +114,14 @@ def run_case(name, expected, **overrides):
         result = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "step.sh"],
                                 cwd=tmp, env=env, text=True, capture_output=True)
         state = json.loads(state_file.read_text())
-        assert (result.returncode == 0) == expected, (name, result.returncode, result.stdout, result.stderr)
         calls = state["calls"]
+        # Run the publish step as GitHub does: always, whatever happened to the update step.
+        (tmp / "publish.sh").write_bytes((prefix + publish_script + "\n").encode("utf-8"))
+        published = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "publish.sh"],
+                                   cwd=tmp, env=env, text=True, capture_output=True)
+        state = json.loads(state_file.read_text())
+        job_passed = result.returncode == 0 and published.returncode == 0
+        assert job_passed == expected, (name, result.stdout, result.stderr, published.stdout, published.stderr)
         if name == "superseded":
             assert len(calls) == 1 and state["tag"] == OLD, calls
         elif expected:
@@ -116,15 +133,23 @@ def run_case(name, expected, **overrides):
             assert len(uploads) == 2 and "dist/SHA256SUMS.txt" in uploads[1], calls
             assert "dist/SHA256SUMS.txt" not in uploads[0], calls
             # The date is refreshed last, once the assets and tag are right, and never left a draft.
-            hidden = next(i for i, a in enumerate(calls) if "--draft=true" in a)
-            assert calls[hidden - 1][1].endswith("/git/ref/tags/rolling"), calls
-            assert state["dated"] and not state["draft"], (name, state)
+            assert "--draft=true" in calls[-1] and calls[-2][1].endswith("/git/ref/tags/rolling"), calls
+            assert not state["draft"], (name, state)
+            assert state["dated"] == (overrides.get("draft_error") != "unchanged"), (name, state)
+            assert ("::warning::" in result.stdout) == bool(overrides.get("draft_error")), (name, result.stdout)
         elif name == "publish-failure":
             assert state["draft"] and state["publish_attempts"] == 6, (name, state)
+            assert "Could not confirm" in published.stdout, (name, published.stdout)
+        elif name == "stays-draft":
+            assert "still a draft" in published.stdout, (name, published.stdout)
+        elif name == "publish-unverified":
+            assert not state["draft"] and "Could not confirm" in published.stdout, (name, state, published.stdout)
         else:
             assert not any("--draft=true" in a for a in calls), (name, calls)
         if overrides.get("master_error") or name in ("invalid-master-identity", "empty-master-identity"):
             assert len(calls) == 1, calls
+        if name == "cancelled-while-draft":
+            assert not state["draft"] and state["dated"], state
         if overrides.get("upload_error"):
             assert not any("PATCH" in a for a in calls), calls
         print("PASS", name)
@@ -141,7 +166,12 @@ run_case("upload-failure", False, upload_error=True)
 run_case("tag-update-failure", False, patch_error=True)
 run_case("tag-read-failure", False, verify_error=True)
 run_case("tag-mismatch", False, verify_mismatch=True)
-run_case("draft-call-failure", True, draft_error=True)
+run_case("draft-call-failed-unchanged", True, draft_error="unchanged")
+run_case("draft-call-failed-applied", True, draft_error="applied")
 run_case("transient-publish-failure", True, publish_failures=2)
 run_case("publish-failure", False, publish_failures=6)
-print("Rolling release workflow: 14 publication/failure controls passed")
+run_case("stays-draft", False, stays_draft=True)
+run_case("publish-unverified", False, view_error=True)
+# A run that stopped while the release was hidden: the next step still brings it back.
+run_case("cancelled-while-draft", False, draft=True, master_error=True)
+print("Rolling release workflow: 18 publication/failure controls passed")
