@@ -98,7 +98,8 @@ int SMS_CodecOpen ( SMS_CodecContext* apCtx ) {
   case SMS_CodecID_MPEG1    :
   case SMS_CodecID_MPEG2    : SMS_Codec_MPEG12_Open  ( apCtx ); break;
 
-  case SMS_CodecID_DXSB: return 1;
+  case SMS_CodecID_DXSB  :
+  case SMS_CodecID_SUBRIP: return 1;
 
   case SMS_CodecID_MP2    : apCtx -> m_Tag = SMS_MKTAG( 'm', 'p', '2', ' ' ); goto SMS_CodecID_MPA;
   case SMS_CodecID_MP3    : apCtx -> m_Tag = SMS_MKTAG( 'm', 'p', '3', ' ' );

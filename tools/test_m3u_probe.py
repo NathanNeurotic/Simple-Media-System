@@ -60,7 +60,8 @@ prefix = r"""
 #define _STR(n) ((char *)((n)+1))
 enum { SMS_CONTAINER_AVI,SMS_CONTAINER_ASF,SMS_CONTAINER_OGG,SMS_CONTAINER_M4A,
        SMS_CONTAINER_FLAC,SMS_CONTAINER_AAC,SMS_CONTAINER_MP3,SMS_CONTAINER_AC3,
-       SMS_CONTAINER_MPEG_PS,SMS_CONTAINER_JPG,SMS_CONTAINER_M3U,SMS_CONTAINER_MOV };
+       SMS_CONTAINER_MPEG_PS,SMS_CONTAINER_JPG,SMS_CONTAINER_M3U,SMS_CONTAINER_MOV,
+       SMS_CONTAINER_MKV };
 enum { SMS_SUBCONTAINER_M4A,SMS_SUBCONTAINER_OGG,SMS_SUBCONTAINER_ASF,
        SMS_SUBCONTAINER_FLAC,SMS_SUBCONTAINER_AAC,SMS_SUBCONTAINER_AC3,SMS_SUBCONTAINER_MP3 };
 typedef struct SMS_ListNode SMS_ListNode;
@@ -152,6 +153,7 @@ static int reject(SMS_Container *c) { (void)c;return 0; }
 #define SMS_GetContainerAC3 reject
 #define SMS_GetContainerMPEG_PS reject
 #define SMS_GetContainerJPG reject
+#define SMS_GetContainerMKV reject
 static int SMS_GetContainerMP3(SMS_Container *c) {
  if(c->m_pFileCtx->original || child_kind!=2) return 0;
  c->m_pName="MP3";c->m_nStm=1;c->m_pStm[0]=calloc(1,sizeof(SMS_Stream));

@@ -399,6 +399,7 @@ extern char     g_pSrtStr   [] __attribute__(   (  aligned( 1 ), section( ".data
 extern char     g_pTxtStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pBXDATASYS[] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pOGGStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
+extern char     g_pOGMStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pSpaceStr [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pVerStr   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pSMSSkn   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
@@ -426,6 +427,7 @@ extern char     g_pPFS      [] __attribute__(   (  aligned( 1 ), section( ".data
 extern char     g_pQuote    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pPeriod   [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pJPEG     [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
+extern char     g_pMKV      [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 
 extern char     g_pExec0    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );
 extern char     g_pExec1    [] __attribute__(   (  aligned( 1 ), section( ".data" )  )   );

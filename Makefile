@@ -44,7 +44,7 @@ EE_OBJS  = main.o SMS_OS.o SMS_GS_0.o SMS_GS_1.o SMS_GS_2.o SMS_Timer.o         
            SMS_JPEGData.o SMS_JPEG.o SMS_Rescale.o SMS_MPEGInit.o                 \
            lzma2.o xz_crc32.o xz_dec_lzma2.o xz_dec_stream.o jellyfish_jpg.o     \
            SMS_IconsRGBA.o SMS_LoadingRGBA.o SMS_BallRGBA.o splash_jpg.o main_bg_mini_jpg.o \
-           SMS_Update.o SMS_UpdateCore.o
+           SMS_Update.o SMS_UpdateCore.o MatroskaParser.o SMS_ContainerMKV.o
 
 ifeq ($(BDM),1)
   IRX_DIR = irx/
@@ -164,6 +164,9 @@ $(EE_OBJ_DIR)SMS_Update.o : $(EE_SRC_DIR)SMS_Update.c $(MBEDTLS_DIR).unpacked $(
 
 $(EE_OBJ_DIR)SMS_TLS.o : $(EE_SRC_DIR)SMS_TLS.c $(MBEDTLS_DIR).unpacked $(TLS_CONFIG)
 	$(EE_CC) $(UPD_CFLAGS) -std=gnu99 $(TLS_INCS) $(EE_INCS) -c $< -o $@
+
+$(EE_OBJ_DIR)MatroskaParser.o : $(EE_SRC_DIR)MatroskaParser.c
+	$(EE_CC) $(UPD_CFLAGS) -std=gnu99 $(EE_INCS) -c $< -o $@
 
 $(MBEDTLS_DIR).unpacked : $(MBEDTLS_TAR) | $(EE_OBJ_DIR)
 	rm -rf $(MBEDTLS_DIR)

@@ -229,6 +229,9 @@ static void _subs_handler ( GUIMenu* apMenu, int aDir ) {
 
  s_Player.m_SubIdx = ( unsigned int )lpNode -> m_Param;
 
+ if ( !( s_Player.m_Flags & SMS_FLAGS_DXSB ) && s_Player.m_pSubCtx )
+  s_Player.m_pSubCtx -> Reset ();
+
  apMenu -> Redraw ( apMenu );
 
 }  /* end _subs_handler */
@@ -241,6 +244,7 @@ void SMS_PlayerMenu ( void ) {
  unsigned int  lVRAMPtr = g_GSCtx.m_VRAMPtr;
  int           lIdx     = 2;
  int           lfDXSB   = s_Player.m_Flags & SMS_FLAGS_DXSB;
+ int           lfSubStrm = lfDXSB || ( !s_Player.m_pSubFileCtx && s_Player.m_SubIdx >= 0 );
  GUIMenuState* lpState;
  u64           lDMA[ 6 ] __attribute__(   (  aligned( 16 )  )   );
 
@@ -275,7 +279,7 @@ void SMS_PlayerMenu ( void ) {
  _update_poff ( 0 );
  _update_lang    ();
 
- if ( lfDXSB ) _update_sublang ();
+ if ( lfSubStrm ) _update_sublang ();
 
  s_PlayerMenu[ 0 ].m_IconRight = ( unsigned int )&s_Lang;
  s_PlayerMenu[ 1 ].m_IconRight = ( unsigned int )s_ModeNames[ s_Player.m_PanScan ];
@@ -290,7 +294,7 @@ void SMS_PlayerMenu ( void ) {
 
  }  /* end if */
 
- if ( lfDXSB ) {
+ if ( lfSubStrm ) {
 
   s_PlayerMenu[ ++lIdx ] = s_OptItems[ 6 ];
   s_PlayerMenu[ lIdx   ].m_IconRight = ( unsigned int )&s_SubLang;

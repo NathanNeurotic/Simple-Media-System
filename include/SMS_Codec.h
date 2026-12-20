@@ -35,7 +35,8 @@ typedef enum SMS_CodecID {
  SMS_CodecID_MP2,    SMS_CodecID_MP3,     SMS_CodecID_AC3,
  SMS_CodecID_DTS,    SMS_CodecID_OGGV,    SMS_CodecID_WMA_V1,
  SMS_CodecID_WMA_V2, SMS_CodecID_PCM16LE, SMS_CodecID_PCM16BE,
- SMS_CodecID_AAC,    SMS_CodecID_FLAC,    SMS_CodecID_DXSB
+ SMS_CodecID_AAC,    SMS_CodecID_FLAC,    SMS_CodecID_DXSB,
+ SMS_CodecID_SUBRIP
 } SMS_CodecID;
 
 typedef enum SMS_CodecHWCtl {
