@@ -315,6 +315,20 @@ jobs:
           exit 1
         fi
 
+        # GitHub only sets a release's date when a draft is published, so switch to draft and
+        # straight back. This keeps every asset and download count. The release is hidden in
+        # between, so always publish again, even if the first call reported a failure.
+        gh release edit rolling --draft=true || echo "Could not refresh the rolling release date" >&2
+        for i in {1..6}; do
+          if gh release edit rolling --draft=false --prerelease \
+            && [ "$(gh release view rolling --json isDraft --jq .isDraft)" = false ]; then
+            exit 0
+          fi
+          if [ "$i" -lt 6 ]; then sleep 10; fi
+        done
+        echo "The rolling release is still a draft, so users cannot see it. Publish it by hand." >&2
+        exit 1
+
     # --- Stable release: cut when you push a version tag (e.g. git tag v1.0) ---
     - name: Create stable release
       if: startsWith(github.ref, 'refs/tags/v')

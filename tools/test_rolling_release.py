@@ -52,12 +52,24 @@ if a[0] == "api":
         raise AssertionError(a)
 elif a[:3] == ["release", "view", "rolling"]:
     code = 0 if s["exists"] else 1
+    if "isDraft" in a:
+        output = json.dumps(s["draft"])
 elif a[:3] == ["release", "create", "rolling"]:
     s["exists"] = True
     s["tag"] = os.environ["GITHUB_SHA"]
 elif a[:3] == ["release", "edit", "rolling"]:
     # GitHub ignores target_commitish when the tag already exists.
-    pass
+    if "--draft=true" in a:
+        code = 1 if s.get("draft_error") else 0
+        # A failed call may still have reached GitHub.
+        s["draft"] = True
+    elif "--draft=false" in a:
+        assert a[-1] == "--prerelease", a
+        s["publish_attempts"] += 1
+        code = 1 if s["publish_attempts"] <= s.get("publish_failures", 0) else 0
+        if not code and s["draft"]:
+            s["draft"] = False
+            s["dated"] = True
 elif a[:3] == ["release", "upload", "rolling"]:
     code = 1 if s.get("upload_error") else 0
 else:
@@ -71,7 +83,8 @@ sys.exit(code)
 def run_case(name, expected, **overrides):
     with tempfile.TemporaryDirectory(prefix="sms-release-") as td:
         tmp = Path(td)
-        state = {"master": SHA, "tag": OLD, "exists": True, "calls": []}
+        state = {"master": SHA, "tag": OLD, "exists": True, "calls": [],
+                 "draft": False, "dated": False, "publish_attempts": 0}
         state.update(overrides)
         state_file = tmp / "state.json"
         state_file.write_text(json.dumps(state))
@@ -82,7 +95,7 @@ def run_case(name, expected, **overrides):
         (tmp / "dist" / "SHA256SUMS.txt").write_bytes(b"fixture")
         # Use fail-fast Bash behavior as on GitHub Actions.
         # A shell function also works with Python's Windows path under Git Bash.
-        prefix = 'gh() { "$SMS_RELEASE_PYTHON" "$SMS_RELEASE_FAKE" "$@"; }\n'
+        prefix = 'gh() { "$SMS_RELEASE_PYTHON" "$SMS_RELEASE_FAKE" "$@"; }\nsleep() { :; }\n'
         (tmp / "step.sh").write_bytes((prefix + script + "\n").encode("utf-8"))
         env = dict(os.environ, GITHUB_SHA=SHA, GITHUB_REPOSITORY="example/SMS",
                    SMS_RELEASE_STATE=state_file.as_posix(), SMS_RELEASE_FAKE=(tmp / "fake.py").as_posix(),
@@ -102,7 +115,14 @@ def run_case(name, expected, **overrides):
             # The hashes Check for updates reads go up last, after the ELFs they describe.
             assert len(uploads) == 2 and "dist/SHA256SUMS.txt" in uploads[1], calls
             assert "dist/SHA256SUMS.txt" not in uploads[0], calls
-            assert calls[-1][1].endswith("/git/ref/tags/rolling"), calls
+            # The date is refreshed last, once the assets and tag are right, and never left a draft.
+            hidden = next(i for i, a in enumerate(calls) if "--draft=true" in a)
+            assert calls[hidden - 1][1].endswith("/git/ref/tags/rolling"), calls
+            assert state["dated"] and not state["draft"], (name, state)
+        elif name == "publish-failure":
+            assert state["draft"] and state["publish_attempts"] == 6, (name, state)
+        else:
+            assert not any("--draft=true" in a for a in calls), (name, calls)
         if overrides.get("master_error") or name in ("invalid-master-identity", "empty-master-identity"):
             assert len(calls) == 1, calls
         if overrides.get("upload_error"):
@@ -121,4 +141,7 @@ run_case("upload-failure", False, upload_error=True)
 run_case("tag-update-failure", False, patch_error=True)
 run_case("tag-read-failure", False, verify_error=True)
 run_case("tag-mismatch", False, verify_mismatch=True)
-print("Rolling release workflow: 11 publication/failure controls passed")
+run_case("draft-call-failure", True, draft_error=True)
+run_case("transient-publish-failure", True, publish_failures=2)
+run_case("publish-failure", False, publish_failures=6)
+print("Rolling release workflow: 14 publication/failure controls passed")
