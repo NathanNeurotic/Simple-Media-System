@@ -315,6 +315,33 @@ jobs:
           exit 1
         fi
 
+        # GitHub only sets a release's date when a draft is published, so switch to draft here and
+        # publish again in the next step. This keeps every asset and download count.
+        gh release edit rolling --draft=true \
+          || echo "::warning::Could not switch the rolling release to draft, so its date may be out of date"
+
+    # The release is hidden while it is a draft. A separate step still runs if the job is cancelled
+    # or the step above fails. If the runner itself is lost, the next master build publishes it.
+    - name: Publish rolling pre-release
+      if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        draft=
+        for i in {1..6}; do
+          if gh release edit rolling --draft=false --prerelease; then
+            draft=$(gh release view rolling --json isDraft --jq .isDraft) || draft=
+            if [ "$draft" = false ]; then exit 0; fi
+          fi
+          if [ "$i" -lt 6 ]; then sleep 10; fi
+        done
+        if [ "$draft" = true ]; then
+          echo "::error::The rolling release is still a draft, so users cannot see it. Publish it by hand."
+        else
+          echo "::error::Could not confirm that the rolling release is public. Check it, and publish it by hand if it is a draft."
+        fi
+        exit 1
+
     # --- Stable release: cut when you push a version tag (e.g. git tag v1.0) ---
     - name: Create stable release
       if: startsWith(github.ref, 'refs/tags/v')
