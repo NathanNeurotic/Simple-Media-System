@@ -664,74 +664,76 @@ def main() -> int:
         subprocess.run([str(exe_path), "reject", str(trunc)], check=True)
 
         ffmpeg = shutil.which("ffmpeg")
-        if ffmpeg:
-            srt1 = tmp / "sub1.srt"
-            srt2 = tmp / "sub2.srt"
-            srt1.write_text("1\n00:00:00,100 --> 00:00:00,900\nFirst line\n\n2\n00:00:01,000 --> 00:00:01,800\n   \n\n")
-            srt2.write_text("1\n00:00:00,200 --> 00:00:01,200\nSegunda\n\n")
+        if not ffmpeg:
+            raise SystemExit('ffmpeg is required for MKV tests')
 
-            mp4_subs = tmp / "mpeg4_subs.mkv"
+        srt1 = tmp / "sub1.srt"
+        srt2 = tmp / "sub2.srt"
+        srt1.write_text("1\n00:00:00,100 --> 00:00:00,900\nFirst line\n\n2\n00:00:01,000 --> 00:00:01,800\n   \n\n")
+        srt2.write_text("1\n00:00:00,200 --> 00:00:01,200\nSegunda\n\n")
+
+        mp4_subs = tmp / "mpeg4_subs.mkv"
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error",
+                "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2",
+                "-i", str(srt1), "-i", str(srt2),
+                "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s",
+                "-c:v", "mpeg4", "-c:a", "mp2", "-c:s", "srt",
+                "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=spa",
+                str(mp4_subs),
+            ],
+            check=True,
+        )
+        subprocess.run([str(exe_path), "mpeg4subs", str(mp4_subs)], check=True)
+        subprocess.run([str(exe_path), "mpeg4nosubs", str(mp4_subs)], check=True)
+
+        # Audio codecs: AAC (14), Vorbis (9), FLAC (15), PCM16LE (12), PCM16BE (13), AC3 (7)
+        audio_cases = [
+            ("aac", ["aac"], 2, 14, 1),
+            ("vorbis", ["vorbis", "-strict", "-2"], 2, 9, 1),
+            ("flac", ["flac"], 2, 15, 1),
+            ("pcm_s16le", ["pcm_s16le"], 2, 12, 0),
+            ("pcm_s16be", ["pcm_s16be"], 2, 13, 0),
+            ("ac3", ["ac3"], 2, 7, 0),
+        ]
+        for name, enc_args, ch, cid, has_ud in audio_cases:
+            out_f = tmp / f"{name}.mkv"
             subprocess.run(
                 [
                     ffmpeg, "-y", "-v", "error",
-                    "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=2",
-                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2",
-                    "-i", str(srt1), "-i", str(srt2),
-                    "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s",
-                    "-c:v", "mpeg4", "-c:a", "mp2", "-c:s", "srt",
-                    "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=spa",
-                    str(mp4_subs),
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1",
+                    "-ac", str(ch), "-c:a", *enc_args, str(out_f),
                 ],
                 check=True,
             )
-            subprocess.run([str(exe_path), "mpeg4subs", str(mp4_subs)], check=True)
-            subprocess.run([str(exe_path), "mpeg4nosubs", str(mp4_subs)], check=True)
+            subprocess.run([str(exe_path), "audio", str(out_f), str(cid), str(ch), str(has_ud)], check=True)
 
-            # Audio codecs: AAC (14), Vorbis (9), FLAC (15), PCM16LE (12), PCM16BE (13), AC3 (7)
-            audio_cases = [
-                ("aac", ["aac"], 2, 14, 1),
-                ("vorbis", ["vorbis", "-strict", "-2"], 2, 9, 1),
-                ("flac", ["flac"], 2, 15, 1),
-                ("pcm_s16le", ["pcm_s16le"], 2, 12, 0),
-                ("pcm_s16be", ["pcm_s16be"], 2, 13, 0),
-                ("ac3", ["ac3"], 2, 7, 0),
-            ]
-            for name, enc_args, ch, cid, has_ud in audio_cases:
-                out_f = tmp / f"{name}.mkv"
-                subprocess.run(
-                    [
-                        ffmpeg, "-y", "-v", "error",
-                        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1",
-                        "-ac", str(ch), "-c:a", *enc_args, str(out_f),
-                    ],
-                    check=True,
-                )
-                subprocess.run([str(exe_path), "audio", str(out_f), str(cid), str(ch), str(has_ud)], check=True)
+        # H.264-only video should be rejected
+        h264 = tmp / "h264.mkv"
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error",
+                "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=1",
+                "-c:v", "libx264", str(h264),
+            ],
+            check=True,
+        )
+        subprocess.run([str(exe_path), "reject", str(h264)], check=True)
 
-            # H.264-only video should be rejected
-            h264 = tmp / "h264.mkv"
+        # MPEG1 (3, synth) and MSMPEG4v3 (2, aud_spr)
+        for name, enc, cid, synth in [("mpeg1", "mpeg1video", 3, 1), ("msmpeg4", "msmpeg4", 2, 0)]:
+            vf = tmp / f"{name}.mkv"
             subprocess.run(
                 [
                     ffmpeg, "-y", "-v", "error",
                     "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=1",
-                    "-c:v", "libx264", str(h264),
+                    "-c:v", enc, str(vf),
                 ],
                 check=True,
             )
-            subprocess.run([str(exe_path), "reject", str(h264)], check=True)
-
-            # MPEG1 (3, synth) and MSMPEG4v3 (2, aud_spr)
-            for name, enc, cid, synth in [("mpeg1", "mpeg1video", 3, 1), ("msmpeg4", "msmpeg4", 2, 0)]:
-                vf = tmp / f"{name}.mkv"
-                subprocess.run(
-                    [
-                        ffmpeg, "-y", "-v", "error",
-                        "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=1",
-                        "-c:v", enc, str(vf),
-                    ],
-                    check=True,
-                )
-                subprocess.run([str(exe_path), "vid", str(vf), str(cid), str(synth)], check=True)
+            subprocess.run([str(exe_path), "vid", str(vf), str(cid), str(synth)], check=True)
 
     print("MKV parser: all sanitized host tests passed")
     return 0
